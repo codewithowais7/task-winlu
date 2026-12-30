@@ -39,7 +39,7 @@ impl Inspector {
 
 pub fn show(ui: &mut Ui, p: &Palette, st: &mut State) {
     let Some(target) = st.inspector.target.clone() else { return };
-    if !matches!(st.inspector.details, Some(Err(_))) && !st.paused && st.inspector.asked.is_none_or(|t| t.elapsed() > REFRESH) {
+    if !matches!(st.inspector.details, Some(Err(_))) && st.inspector.asked.is_none_or(|t| !st.paused && t.elapsed() > REFRESH) {
         st.inspector.asked = Some(Instant::now());
         st.engine.request(Job::Inspect(target.clone()));
     }

@@ -10,6 +10,8 @@ mod procs;
 mod rows;
 mod settings;
 mod theme;
+mod thumbs;
+mod totals;
 mod widgets;
 
 use crate::config::Config;
@@ -21,7 +23,7 @@ use eframe::egui::{self, Align, Color32, Key as K, Layout, Modifiers, RichText, 
 use icons::Icon;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
-use theme::Palette;
+use theme::{Palette, strong};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Page {
@@ -80,6 +82,8 @@ pub struct State {
     tables: [procs::Table; 3],
     perf: performance::Perf,
     lists: lists::Lists,
+    thumbs: thumbs::Thumbs,
+    live: totals::Live,
     inspector: inspector::Inspector,
     dialog: Option<Dialog>,
     toasts: Vec<Toast>,
@@ -88,6 +92,8 @@ pub struct State {
 impl State {
     pub fn new(engine: Engine, cfg: Config) -> Self {
         let mut s = Self {
+            thumbs: thumbs::Thumbs::start(engine.shared.clone()),
+            live: totals::Live::default(),
             page: PAGES[cfg.page.min(PAGES.len() - 1)].0,
             saved: cfg.clone(),
             engine,
@@ -186,7 +192,8 @@ pub struct App<'a> {
 
 impl<'a> App<'a> {
     pub fn new(cc: &eframe::CreationContext<'_>, st: &'a mut State) -> Self {
-        cc.egui_ctx.set_fonts(theme::fonts(platform::system_fonts()));
+        cc.egui_ctx.set_fonts(theme::fonts(platform::system_fonts));
+        st.thumbs.new_window();
         // Plain +/- zoom would bypass the saved setting.
         cc.egui_ctx.options_mut(|o| o.zoom_with_keyboard = false);
         st.engine.attach(Some(cc.egui_ctx.clone()));
@@ -265,21 +272,32 @@ impl<'a> App<'a> {
 
     fn rail(&mut self, ui: &mut Ui) {
         let (p, st) = (self.pal, &mut *self.st);
-        let wide = st.cfg.wide_rail;
-        let frame = egui::Frame::new().fill(p.panel).inner_margin(egui::Margin::symmetric(8, 10));
-        egui::Panel::left("rail").resizable(false).exact_size(if wide { 184.0 } else { 56.0 }).frame(frame).show(ui, |ui| {
+        // A narrow window needs the room for the table.
+        let wide = st.cfg.rail_labels && ui.available_width() > 940.0;
+        let frame = egui::Frame::new().fill(p.bg).inner_margin(egui::Margin { left: 10, right: 6, top: 12, bottom: 12 });
+        let panel = egui::Panel::left("rail").resizable(false).show_separator_line(false);
+        panel.exact_size(if wide { 196.0 } else { 58.0 }).frame(frame).show(ui, |ui| {
             ui.spacing_mut().item_spacing.y = 4.0;
-            let tip = if wide { "Collapse" } else { "Expand" };
-            if rail_item(ui, &p, Icon::Menu, if wide { "Taskdeck" } else { "" }, false, tip).clicked() {
-                st.cfg.wide_rail = !wide;
+            let tip = if wide { "Hide the labels" } else { "Show the labels" };
+            if brand(ui, &p, &mut st.thumbs, wide, tip).clicked() {
+                st.cfg.rail_labels = !st.cfg.rail_labels;
             }
-            ui.add_space(8.0);
+            ui.add_space(10.0);
+            // Painted below the items, and filled in once the selected one is known.
+            let mark = ui.painter().add(egui::Shape::Noop);
             for (i, (page, icon, name)) in PAGES.iter().enumerate() {
                 if *page == Page::Settings {
                     ui.add_space((ui.available_height() - 44.0).max(0.0));
                 }
                 let tip = format!("{name} ({})", i + 1);
-                if rail_item(ui, &p, *icon, if wide { name } else { "" }, st.page == *page, &tip).clicked() {
+                let r = rail_item(ui, &p, *icon, if wide { name } else { "" }, st.page == *page, &tip);
+                if st.page == *page {
+                    // The highlight slides to the page that was picked.
+                    let y = ui.ctx().animate_value_with_time(egui::Id::unique("rail mark"), r.rect.top(), 0.12);
+                    let rect = egui::Rect::from_min_size(egui::pos2(r.rect.left(), y), r.rect.size());
+                    ui.painter().set(mark, egui::Shape::rect_filled(rect, 9.0, p.raised));
+                }
+                if r.clicked() {
                     st.page = *page;
                 }
             }
@@ -288,7 +306,7 @@ impl<'a> App<'a> {
 
     fn top_bar(&mut self, ui: &mut Ui) {
         let (p, st) = (self.pal, &mut *self.st);
-        let frame = egui::Frame::new().fill(p.bg).inner_margin(egui::Margin::symmetric(16, 10));
+        let frame = egui::Frame::new().fill(p.bg).inner_margin(egui::Margin { left: 12, right: 16, top: 12, bottom: 10 });
         egui::Panel::top("bar").resizable(false).show_separator_line(false).frame(frame).show(ui, |ui| {
             ui.horizontal(|ui| {
                 let title = PAGES.iter().find(|x| x.0 == st.page).map_or("", |x| x.2);
@@ -303,13 +321,16 @@ impl<'a> App<'a> {
                         st.paused = !st.paused;
                     }
                     let speeds = [(500, "0.5s"), (1000, "1s"), (2000, "2s")];
-                    if widgets::segmented(ui, &p, &mut st.cfg.interval_ms, &speeds) {
+                    let pick = ui.scope(|ui| widgets::segmented(ui, &p, &mut st.cfg.interval_ms, &speeds));
+                    if pick.inner {
                         st.engine.set_interval(st.cfg.interval_ms);
                     }
+                    pick.response.on_hover_text("How often the numbers change");
                     if st.paused {
                         ui.label(RichText::new("Paused").color(p.warn))
                             .on_hover_text("The view is frozen. History is still being recorded.");
-                    } else if ui.available_width() > 100.0 {
+                    } else if !matches!(st.page, Page::Processes | Page::Users | Page::Performance) {
+                        // Those three pages show the same numbers larger.
                         pills(ui, &p, &st.snap);
                     }
                 });
@@ -324,7 +345,7 @@ impl<'a> App<'a> {
         let r = egui::Modal::new(egui::Id::unique("dialog")).show(ui.ctx(), |ui| {
             ui.set_width(400.0);
             let title = |ui: &mut Ui, t: &str| {
-                ui.label(RichText::new(t).size(16.0).strong().color(p.text));
+                ui.label(RichText::new(t).font(strong(16.0)).color(p.text));
                 ui.add_space(4.0);
             };
             let buttons = |ui: &mut Ui, ok: &str, color: Color32, enabled: bool| {
@@ -360,7 +381,7 @@ impl<'a> App<'a> {
                     }
                     let how = "This belongs to the system or another user. You will be asked to authorize only this action.";
                     ui.label(RichText::new(how).color(p.muted));
-                    if let Some(yes) = buttons(ui, "Continue", p.accent, true) {
+                    if let Some(yes) = buttons(ui, "Continue", p.fill, true) {
                         keep = false;
                         if yes {
                             for a in std::mem::take(actions) {
@@ -396,7 +417,7 @@ impl<'a> App<'a> {
                         }
                     }
                     let any = cores.as_ref().is_some_and(|c| c.contains(&true));
-                    if let Some(yes) = buttons(ui, "Apply", p.accent, any) {
+                    if let Some(yes) = buttons(ui, "Apply", p.fill, any) {
                         keep = false;
                         if let (true, Some(c)) = (yes, cores.take()) {
                             st.act(targets.drain(..).map(|t| Action::SetAffinity(t, c.clone())));
@@ -475,6 +496,7 @@ impl eframe::App for App<'_> {
         let ctx = ui.ctx().clone();
         self.style(&ctx);
         self.shortcuts(&ctx);
+        self.st.thumbs.receive();
         if !self.st.paused {
             self.st.snap = self.st.engine.shared.snapshot();
         }
@@ -482,7 +504,7 @@ impl eframe::App for App<'_> {
         self.top_bar(ui);
         let (p, st) = (self.pal, &mut *self.st);
         inspector::show(ui, &p, st);
-        let frame = egui::Frame::new().fill(p.bg).inner_margin(egui::Margin { left: 16, right: 16, top: 0, bottom: 12 });
+        let frame = egui::Frame::new().fill(p.bg).inner_margin(egui::Margin { left: 12, right: 16, top: 0, bottom: 14 });
         egui::CentralPanel::default().frame(frame).show(ui, |ui| {
             if st.snap.seq == 0 {
                 ui.centered_and_justified(egui::Ui::spinner);
@@ -512,36 +534,54 @@ impl eframe::App for App<'_> {
 fn rail_item(ui: &mut Ui, p: &Palette, icon: Icon, label: &str, on: bool, tip: &str) -> egui::Response {
     let (rect, r) = ui.allocate_exact_size(vec2(ui.available_width(), 38.0), Sense::click());
     r.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, on, tip));
-    if on || r.hovered() || r.has_focus() {
-        ui.painter().rect_filled(rect, 8.0, if on { p.raised } else { p.hover });
-    }
-    if on {
-        let bar = egui::Rect::from_center_size(rect.left_center() + vec2(1.5, 0.0), vec2(3.0, 18.0));
-        ui.painter().rect_filled(bar, 1.5, p.accent);
+    if !on && (r.hovered() || r.has_focus()) {
+        ui.painter().rect_filled(rect, 9.0, p.panel);
     }
     let color = if on || r.hovered() { p.text } else { p.muted };
-    let at = egui::Rect::from_center_size(rect.left_center() + vec2(20.0, 0.0), vec2(20.0, 20.0));
-    icons::paint(ui.painter(), at, icon, color);
+    let at = egui::Rect::from_center_size(rect.left_center() + vec2(21.0, 0.0), vec2(20.0, 20.0));
+    icons::paint(ui.painter(), at, icon, if on { p.accent } else { color });
     if label.is_empty() {
         return r.on_hover_text(tip);
     }
-    let text = egui::Rect::from_min_max(egui::pos2(rect.left() + 42.0, rect.top()), rect.max);
-    widgets::text_in(ui, text, egui::Align2::LEFT_CENTER, label, 13.5, color);
+    let text = egui::Rect::from_min_max(egui::pos2(rect.left() + 44.0, rect.top()), rect.max);
+    let font = if on { strong(13.5) } else { egui::FontId::proportional(13.5) };
+    widgets::font_in(ui, text, egui::Align2::LEFT_CENTER, label, font, color);
     r
 }
 
+/// The app's icon and name. A click folds the navigation.
+fn brand(ui: &mut Ui, p: &Palette, thumbs: &mut thumbs::Thumbs, wide: bool, tip: &str) -> egui::Response {
+    let (rect, r) = ui.allocate_exact_size(vec2(ui.available_width(), 36.0), Sense::click());
+    r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, tip));
+    let at = egui::Rect::from_center_size(rect.left_center() + vec2(21.0, 0.0), vec2(26.0, 26.0));
+    if r.hovered() || r.has_focus() {
+        ui.painter().rect_filled(rect, 9.0, p.panel);
+        icons::paint(ui.painter(), at.shrink(3.0), Icon::Menu, p.text);
+    } else {
+        thumbs.paint_app(ui, at);
+    }
+    if wide {
+        let text = egui::Rect::from_min_max(egui::pos2(rect.left() + 44.0, rect.top()), rect.max);
+        widgets::font_in(ui, text, egui::Align2::LEFT_CENTER, "Taskdeck", strong(15.0), p.text);
+    }
+    r.on_hover_text(tip)
+}
+
 fn search(ui: &mut Ui, p: &Palette, st: &mut State) {
-    let frame = egui::Frame::new().fill(p.panel).stroke(egui::Stroke::new(1.0, p.border)).corner_radius(7);
-    frame.inner_margin(egui::Margin::symmetric(8, 2)).show(ui, |ui| {
+    let id = egui::Id::unique("search");
+    let edge = if ui.memory(|m| m.has_focus(id)) { p.accent } else { Color32::TRANSPARENT };
+    let frame = egui::Frame::new().fill(p.raised).stroke(egui::Stroke::new(1.0, edge)).corner_radius(8);
+    frame.inner_margin(egui::Margin::symmetric(9, 3)).show(ui, |ui| {
         ui.horizontal(|ui| {
             let (rect, _) = ui.allocate_exact_size(vec2(16.0, 16.0), Sense::hover());
             icons::paint(ui.painter(), rect, Icon::Search, p.muted);
             let edit = egui::TextEdit::singleline(&mut st.query)
+                .id(id)
                 .hint_text("Search (Ctrl+F)")
                 .frame(egui::Frame::NONE)
                 .align(egui::Align2::LEFT_CENTER)
                 .min_size(vec2(0.0, 24.0))
-                .desired_width(180.0);
+                .desired_width(210.0);
             let r = ui.add(edit);
             if std::mem::take(&mut st.focus_search) {
                 r.request_focus();
@@ -561,13 +601,18 @@ fn pills(ui: &mut Ui, p: &Palette, s: &Snapshot) {
         ("RAM", Some(format!("{:.0}%", s.mem.percent())), p.mem),
         ("CPU", Some(format!("{:.0}%", s.cpu.usage)), p.cpu),
     ];
+    // Fixed widths, so the bar does not jitter with every update.
+    let width = |label: &str| if label == "Temp" { 98.0 } else { 84.0 };
+    let mut items: Vec<_> = items.into_iter().filter_map(|(label, value, color)| Some((label, value?, color))).collect();
+    // In a narrow window the first ones give way, so the CPU stays.
+    let room = ui.available_width() - 12.0;
+    while items.iter().map(|i| width(i.0) + ui.spacing().item_spacing.x).sum::<f32>() > room && !items.is_empty() {
+        items.remove(0);
+    }
     // Drawn right to left.
     for (label, value, color) in items {
-        let Some(value) = value.filter(|_| ui.available_width() > 100.0) else { continue };
-        // Fixed width, so the bar does not jitter with every update.
-        let (rect, _) = ui.allocate_exact_size(vec2(if label == "Temp" { 98.0 } else { 84.0 }, 26.0), Sense::hover());
-        let edge = egui::Stroke::new(1.0, p.border);
-        ui.painter().rect(rect, 13.0, p.panel, edge, egui::StrokeKind::Inside);
+        let (rect, _) = ui.allocate_exact_size(vec2(width(label), 26.0), Sense::hover());
+        ui.painter().rect_filled(rect, 13.0, p.panel);
         ui.painter().circle_filled(rect.left_center() + vec2(12.0, 0.0), 3.0, color);
         let text = egui::Rect::from_min_max(rect.min + vec2(20.0, 0.0), rect.max - vec2(10.0, 0.0));
         widgets::text_in(ui, text, egui::Align2::LEFT_CENTER, label, 11.5, p.muted);

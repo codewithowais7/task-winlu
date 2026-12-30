@@ -23,6 +23,7 @@ struct Known {
     comm: String,
     name: Str,
     exe: Str,
+    icon: Str,
     cmd: Str,
     user: Str,
     app: Option<Str>,
@@ -236,7 +237,7 @@ impl Linux {
         self.users.entry(uid).or_insert_with(|| user_name(uid)).clone()
     }
 
-    fn describe(&mut self, pid: u32, uid: u32, ppid: u32, comm: &str) -> (Str, Str, Str, Option<Str>, ProcKind) {
+    fn describe(&mut self, pid: u32, uid: u32, ppid: u32, comm: &str) -> (Str, Str, Str, Str, Option<Str>, ProcKind) {
         let exe = std::fs::read_link(format!("/proc/{pid}/exe"))
             .map(|p| p.to_string_lossy().trim_end_matches(" (deleted)").to_owned())
             .unwrap_or_default();
@@ -256,7 +257,10 @@ impl Linux {
             None if kernel || uid < 1000 || uid == 65534 => ProcKind::System,
             None => ProcKind::Background,
         };
-        (full.as_deref().unwrap_or(comm).into(), exe.into(), cmd.into(), app, kind)
+        let name: Str = full.as_deref().unwrap_or(comm).into();
+        // Programs without a desktop entry often still have an icon under their own name.
+        let icon = app.as_ref().map(|a| a.icon.clone()).filter(|i| !i.is_empty()).unwrap_or_else(|| name.clone());
+        (name, exe.into(), icon, cmd.into(), app.map(|a| a.name), kind)
     }
 
     fn procs(&mut self, dt: f64) -> Vec<Proc> {
@@ -279,7 +283,7 @@ impl Linux {
             let mut k = match old {
                 Some(k) if k.comm == st.comm && k.settling == 0 => k,
                 old => {
-                    let (name, exe, cmd, app, kind) = self.describe(pid, uid, st.ppid, &st.comm);
+                    let (name, exe, icon, cmd, app, kind) = self.describe(pid, uid, st.ppid, &st.comm);
                     let user = self.user(uid);
                     let settling = old.as_ref().map_or(4, |k| k.settling).saturating_sub(1);
                     let (ticks, io) = match &old {
@@ -289,7 +293,7 @@ impl Linux {
                         None => (st.ticks, io),
                     };
                     let comm = st.comm;
-                    Known { start: st.start, comm, name, exe, cmd, user, app, kind, ticks, io, settling, seen: round }
+                    Known { start: st.start, comm, name, exe, icon, cmd, user, app, kind, ticks, io, settling, seen: round }
                 }
             };
             let rate = |now: u64, then: u64| (now.saturating_sub(then) as f64 / dt) as f32;
@@ -306,6 +310,7 @@ impl Linux {
                 app: k.app.clone(),
                 kind: k.kind,
                 exe: k.exe.clone(),
+                icon: k.icon.clone(),
                 cmd: k.cmd.clone(),
                 user: k.user.clone(),
                 state: match st.state {

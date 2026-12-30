@@ -18,6 +18,8 @@ pub enum Icon {
     Close,
     Right,
     Down,
+    /// Stands in for a program that has no icon of its own.
+    Program,
 }
 
 pub fn paint(p: &Painter, rect: Rect, icon: Icon, color: Color32) {
@@ -92,6 +94,10 @@ pub fn paint(p: &Painter, rect: Rect, icon: Icon, color: Color32) {
             line(&[(18.0, 6.0), (6.0, 18.0)]);
         }
         Icon::Right => line(&[(9.0, 6.0), (15.0, 12.0), (9.0, 18.0)]),
+        Icon::Program => {
+            boxed(4.0, 5.0, 20.0, 19.0);
+            line(&[(4.0, 9.5), (20.0, 9.5)]);
+        }
         Icon::Down => line(&[(6.0, 9.0), (12.0, 15.0), (18.0, 9.0)]),
     }
 }

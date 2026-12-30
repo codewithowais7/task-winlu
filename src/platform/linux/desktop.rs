@@ -17,8 +17,14 @@ pub fn parse_entry(text: &str) -> HashMap<&str, &str> {
         .collect()
 }
 
-/// Application id (lowercase) to display name.
-pub struct Apps(HashMap<String, Str>);
+#[derive(Clone)]
+pub struct App {
+    pub name: Str,
+    pub icon: Str,
+}
+
+/// By application id, in lowercase.
+pub struct Apps(HashMap<String, App>);
 
 impl Apps {
     pub fn load() -> Self {
@@ -49,19 +55,19 @@ impl Apps {
                 continue;
             }
             let id = file_name(&path).trim_end_matches(".desktop").to_lowercase();
-            let name: Str = (*name).into();
+            let app = App { name: (*name).into(), icon: e.get("Icon").copied().unwrap_or_default().into() };
             // Terminals name their scopes after the short id: org.gnome.Ptyxis -> ptyxis.
             if let Some((_, short)) = id.rsplit_once('.') {
-                map.entry(short.to_owned()).or_insert_with(|| name.clone());
+                map.entry(short.to_owned()).or_insert_with(|| app.clone());
             }
-            map.insert(id, name);
+            map.insert(id, app);
         }
         Self(map)
     }
 
-    pub fn find(&self, cgroup: &str, exe: &str) -> Option<Str> {
-        if let Some(name) = app_id(cgroup).and_then(|id| self.0.get(&id)) {
-            return Some(name.clone());
+    pub fn find(&self, cgroup: &str, exe: &str) -> Option<App> {
+        if let Some(app) = app_id(cgroup).and_then(|id| self.0.get(&id)) {
+            return Some(app.clone());
         }
         // Apps started over D-Bus stay in the bus's own cgroup; go by the program instead.
         let program = exe.rsplit('/').next()?.to_lowercase();

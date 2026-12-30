@@ -1,7 +1,8 @@
 //! Startup apps and services.
 
 use super::theme::Palette;
-use super::{State, format as f, widgets};
+use super::{State, format as f, icons, widgets};
+use crate::platform;
 use crate::telemetry::engine::Job;
 use crate::telemetry::model::*;
 use eframe::egui::{self, Align, RichText, Sense, Ui, vec2};
@@ -55,11 +56,16 @@ fn table<'a>(ui: &'a mut Ui, id: &str, titles: &[&str], cols: Vec<Column>, p: &P
     for c in cols {
         b = b.column(c.clip(true));
     }
-    b.header(28.0, |mut h| {
+    b.header(32.0, |mut h| {
         for t in titles {
-            h.col(|ui| _ = ui.label(RichText::new(*t).size(12.0).color(p.muted)));
+            h.col(|ui| _ = ui.label(RichText::new(*t).size(12.5).color(p.muted)));
         }
     })
+}
+
+/// A column that follows the width of the window.
+fn rest() -> Column {
+    Column::remainder().at_least(120.0).resizable(false)
 }
 
 fn text(ui: &mut Ui, s: &str, color: egui::Color32) {
@@ -81,18 +87,24 @@ pub fn startup(ui: &mut Ui, p: &Palette, st: &mut State) {
     }
     let mut change = None;
     widgets::card(p).inner_margin(8).show(ui, |ui| {
-        let w = ui.available_width();
         let cols = vec![
             Column::initial(220.0).at_least(120.0),
-            Column::initial((w - 700.0).clamp(160.0, 700.0)).at_least(120.0),
-            Column::initial(170.0),
+            rest(),
+            Column::initial(150.0),
             Column::initial(70.0),
-            Column::remainder().at_least(130.0),
+            Column::initial(130.0),
         ];
         table(ui, "startup", &["Name", "Command", "Type", "Scope", "Status"], cols, p).body(|body| {
-            body.rows(32.0, list.len(), |mut row| {
+            body.rows(36.0, list.len(), |mut row| {
                 let i = list[row.index()];
-                row.col(|ui| text(ui, &i.name, p.text));
+                row.col(|ui| {
+                    let (at, _) = ui.allocate_exact_size(vec2(20.0, 20.0), Sense::hover());
+                    if !st.thumbs.paint(ui, at, &platform::icon_key(&i.command).into(), 1.0) {
+                        icons::paint(ui.painter(), at.shrink(1.5), icons::Icon::Program, p.muted.gamma_multiply(0.7));
+                    }
+                    ui.add_space(2.0);
+                    text(ui, &i.name, p.text);
+                });
                 row.col(|ui| text(ui, &i.command, p.muted));
                 row.col(|ui| text(ui, i.source.label(), p.muted));
                 row.col(|ui| text(ui, i.source.scope(), p.muted));
@@ -154,17 +166,16 @@ pub fn services(ui: &mut Ui, p: &Palette, st: &mut State) {
         return widgets::empty(ui, p, "Nothing matches", "Press Esc to clear the search.");
     }
     widgets::card(p).inner_margin(8).show(ui, |ui| {
-        let w = ui.available_width();
         let cols = vec![
             Column::initial(250.0).at_least(120.0),
-            Column::initial((w - 740.0).clamp(160.0, 700.0)).at_least(120.0),
+            rest(),
             Column::initial(70.0),
-            Column::initial(140.0),
+            Column::initial(130.0),
             Column::initial(110.0),
-            Column::remainder().at_least(70.0),
+            Column::initial(70.0),
         ];
         table(ui, "services", &["Name", "Description", "PID", "Status", "Startup", "Scope"], cols, p).body(|body| {
-            body.rows(28.0, list.len(), |mut row| {
+            body.rows(30.0, list.len(), |mut row| {
                 let s = list[row.index()];
                 let key = (s.id.clone(), s.user);
                 row.set_selected(st.lists.selected.as_ref() == Some(&key));

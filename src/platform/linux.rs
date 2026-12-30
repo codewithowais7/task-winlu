@@ -4,9 +4,12 @@ mod collect;
 mod control;
 mod desktop;
 mod gpu;
+mod icon;
 mod sockets;
 
-use super::{Collector, Control, GpuProbe};
+pub use icon::{icon, icon_key};
+
+use super::{Collector, Control, Fonts, GpuProbe};
 use crate::telemetry::model::{Action, ActionError};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -58,13 +61,15 @@ pub fn run_elevated(action: &Action) -> Result<String, ActionError> {
     }
 }
 
-/// UI and monospace font files, best first.
-pub fn system_fonts() -> (Vec<PathBuf>, Vec<PathBuf>) {
+pub fn system_fonts() -> Fonts {
     let t = Path::new("/usr/share/fonts/truetype");
-    (
-        vec![t.join("ubuntu/UbuntuSans[wdth,wght].ttf"), t.join("ubuntu/Ubuntu[wdth,wght].ttf"), t.join("noto/NotoSans-Regular.ttf")],
-        vec![t.join("ubuntu/UbuntuSansMono[wght].ttf"), t.join("ubuntu/UbuntuMono[wght].ttf")],
-    )
+    let ubuntu = ["ubuntu/UbuntuSans[wdth,wght].ttf", "ubuntu/Ubuntu[wdth,wght].ttf"].map(|f| t.join(f));
+    let with = |last: &str| ubuntu.iter().cloned().chain([t.join(last)]).collect();
+    Fonts {
+        text: with("noto/NotoSans-Regular.ttf"),
+        strong: with("noto/NotoSans-Bold.ttf"),
+        mono: vec![t.join("ubuntu/UbuntuSansMono[wght].ttf"), t.join("ubuntu/UbuntuMono[wght].ttf")],
+    }
 }
 
 fn read(path: impl AsRef<Path>) -> Option<String> {

@@ -1,8 +1,8 @@
 //! Properties drawer for one process.
 
 use super::format as f;
-use super::icons::Icon;
-use super::theme::Palette;
+use super::icons::{self, Icon};
+use super::theme::{Palette, strong};
 use super::{State, widgets};
 use crate::telemetry::engine::Job;
 use crate::telemetry::model::*;
@@ -53,7 +53,13 @@ pub fn show(ui: &mut Ui, p: &Palette, st: &mut State) {
                     st.inspector.close();
                 }
                 ui.with_layout(egui::Layout::left_to_right(Align::Center), |ui| {
-                    ui.add(egui::Label::new(RichText::new(&target.name).size(17.0).color(p.text)).truncate());
+                    if let Some(q) = proc {
+                        let (at, _) = ui.allocate_exact_size(egui::vec2(28.0, 28.0), egui::Sense::hover());
+                        if !st.thumbs.paint(ui, at, &q.icon, 1.0) {
+                            icons::paint(ui.painter(), at.shrink(2.0), Icon::Program, p.muted);
+                        }
+                    }
+                    ui.add(egui::Label::new(RichText::new(&target.name).font(strong(17.0)).color(p.text)).truncate());
                 });
             });
         });

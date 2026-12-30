@@ -360,6 +360,7 @@ impl Windows {
                     app: None,
                     kind: base_kind(p.session, &k.name),
                     exe: k.exe.clone(),
+                    icon: k.exe.clone(),
                     cmd: k.cmd.clone(),
                     user: k.user.clone(),
                     state: if suspended { ProcState::Suspended } else { ProcState::Running },

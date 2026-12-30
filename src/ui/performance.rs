@@ -2,7 +2,7 @@
 
 use super::export::{self, Named};
 use super::format as f;
-use super::theme::Palette;
+use super::theme::{Palette, strong};
 use super::{State, widgets};
 use crate::telemetry::history::{CULPRIT_RES, Culprits, Metric, Point, Window};
 use crate::telemetry::model::*;
@@ -129,7 +129,7 @@ fn cpu(s: &Snapshot, p: &Palette) -> Panel {
     Panel {
         id: "cpu".into(),
         title: "CPU".into(),
-        subtitle: c.model.clone(),
+        subtitle: c.model.replace("(R)", "").replace("(TM)", ""),
         value: match c.mhz {
             Some(m) => format!("{:.0}%  {}", c.usage, f::ghz(m)),
             None => whole(c.usage),
@@ -352,16 +352,15 @@ fn device(ui: &mut Ui, p: &Palette, st: &State, x: &Panel, on: bool, now: f64) -
         return r.clicked();
     }
     if on || r.hovered() {
-        let edge = if on { Stroke::new(1.0, p.border) } else { Stroke::NONE };
-        ui.painter().rect(rect, 8.0, if on { p.panel } else { p.hover }, edge, egui::StrokeKind::Inside);
+        ui.painter().rect_filled(rect, 10.0, if on { p.raised } else { p.panel });
     }
     let graph = egui::Rect::from_min_size(rect.min + vec2(10.0, 12.0), vec2(64.0, 38.0));
-    ui.painter().rect_filled(graph, 4.0, p.raised);
+    ui.painter().rect_filled(graph, 5.0, if on { p.panel } else { p.raised });
     let pts = st.engine.shared.history.read().map(|h| h.window(&x.spark, Window::S60, now)).unwrap_or_default();
     let peak = pts.iter().map(|q| q.max).filter(|v| !v.is_nan()).fold(12_500.0, f32::max);
     widgets::sparkline(ui, graph, &pts, x.spark_max.unwrap_or(peak * 1.1), x.color);
     let text = egui::Rect::from_min_max(pos2(graph.right() + 10.0, rect.top() + 7.0), rect.max - vec2(8.0, 7.0));
-    widgets::text_in(ui, text, Align2::LEFT_TOP, &x.title, 13.5, p.text);
+    widgets::font_in(ui, text, Align2::LEFT_TOP, &x.title, strong(13.5), p.text);
     widgets::text_in(ui, text, Align2::LEFT_CENTER, &x.subtitle, 11.5, p.muted);
     widgets::text_in(ui, text, Align2::LEFT_BOTTOM, &x.value, 12.0, p.text);
     r.clicked()
@@ -369,8 +368,13 @@ fn device(ui: &mut Ui, p: &Palette, st: &State, x: &Panel, on: bool, now: f64) -
 
 fn head(ui: &mut Ui, p: &Palette, st: &mut State, panel: &Panel, now: f64) {
     ui.horizontal(|ui| {
-        ui.label(RichText::new(&panel.title).size(17.0).color(p.text));
-        ui.add(egui::Label::new(RichText::new(&panel.subtitle).color(p.muted)).truncate());
+        ui.label(RichText::new(&panel.title).font(strong(18.0)).color(p.text));
+        ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
+            ui.label(RichText::new(&panel.value).font(strong(18.0)).color(p.text));
+            ui.with_layout(egui::Layout::left_to_right(Align::Center), |ui| {
+                ui.add(egui::Label::new(RichText::new(&panel.subtitle).color(p.muted)).truncate());
+            });
+        });
     });
     ui.horizontal_wrapped(|ui| {
         let windows = Window::ALL.map(|w| (w, w.label()));
@@ -418,7 +422,7 @@ fn cores(ui: &mut Ui, p: &Palette, st: &State, s: &Snapshot) {
                 if !ui.is_rect_visible(rect) {
                     continue;
                 }
-                ui.painter().rect(rect, 6.0, p.panel, Stroke::new(1.0, p.border), egui::StrokeKind::Inside);
+                ui.painter().rect_filled(rect, 8.0, p.panel);
                 let pts = h.window(&format!("cpu/{i}"), st.cfg.window, s.time);
                 widgets::sparkline(ui, rect.shrink2(vec2(1.0, 1.0)).with_min_y(rect.top() + 24.0), &pts, 100.0, p.cpu);
                 let label = rect.shrink2(vec2(8.0, 5.0));
@@ -487,7 +491,7 @@ fn chart(ui: &mut Ui, p: &Palette, st: &mut State, c: &Chart, now: f64, height: 
             ui.set_width(ui.available_width());
             if titled || c.series.len() > 1 {
                 ui.horizontal(|ui| {
-                    ui.label(RichText::new(c.title).size(12.5).color(p.text));
+                    ui.label(RichText::new(c.title).font(strong(13.0)).color(p.text));
                     if c.series.len() > 1 {
                         ui.add_space(8.0);
                         for s in &c.series {

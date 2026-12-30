@@ -470,6 +470,7 @@ mod tests {
             app: None,
             kind: ProcKind::App,
             exe: "".into(),
+            icon: "".into(),
             cmd: "".into(),
             user: "".into(),
             state: ProcState::Running,

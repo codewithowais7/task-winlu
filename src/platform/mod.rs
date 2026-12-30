@@ -2,8 +2,10 @@
 
 use crate::telemetry::model::*;
 use std::collections::HashMap;
+use std::path::PathBuf;
 
 mod nvidia;
+mod picture;
 mod smbios;
 
 #[cfg(target_os = "linux")]
@@ -16,7 +18,16 @@ mod windows;
 #[cfg(target_os = "windows")]
 use windows as os;
 
-pub use os::{PRIORITIES, collector, control, gpu_probe, is_admin, run_elevated, system_fonts};
+pub use os::{PRIORITIES, collector, control, gpu_probe, icon, icon_key, is_admin, run_elevated, system_fonts};
+pub use picture::Picture;
+
+/// Font files, best first.
+pub struct Fonts {
+    pub text: Vec<PathBuf>,
+    /// Semibold. A variable font is set to that weight.
+    pub strong: Vec<PathBuf>,
+    pub mono: Vec<PathBuf>,
+}
 
 /// Periodic telemetry. Rates cover the time since the previous call.
 pub trait Collector: Send {

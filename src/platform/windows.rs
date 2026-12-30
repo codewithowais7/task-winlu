@@ -3,11 +3,14 @@
 mod collect;
 mod control;
 mod gpu;
+mod icon;
 mod pdh;
 mod registry;
 mod sockets;
 
-use super::{Collector, Control, GpuProbe};
+pub use icon::{icon, icon_key};
+
+use super::{Collector, Control, Fonts, GpuProbe};
 use crate::telemetry::model::{Action, ActionError};
 use std::path::PathBuf;
 use windows_sys::Win32::Foundation::*;
@@ -101,10 +104,13 @@ pub fn run_elevated(action: &Action) -> Result<String, ActionError> {
     }
 }
 
-/// UI and monospace font files, best first.
-pub fn system_fonts() -> (Vec<PathBuf>, Vec<PathBuf>) {
+pub fn system_fonts() -> Fonts {
     let dir = PathBuf::from(std::env::var_os("WINDIR").unwrap_or_else(|| r"C:\Windows".into())).join("Fonts");
-    (vec![dir.join("segoeui.ttf")], vec![dir.join("consola.ttf")])
+    Fonts {
+        text: vec![dir.join("segoeui.ttf")],
+        strong: vec![dir.join("seguisb.ttf"), dir.join("segoeuib.ttf")],
+        mono: vec![dir.join("consola.ttf")],
+    }
 }
 
 /// Kernel handle that closes itself.

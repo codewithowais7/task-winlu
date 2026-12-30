@@ -1,0 +1,23 @@
+# Build output
+/target
+/dist
+
+# Local settings and secrets
+.env*
+!.env.example
+*.pem
+*.key
+
+# Logs
+*.log
+
+# Editors
+.idea/
+.vscode/
+*.swp
+*~
+
+# Operating systems
+.DS_Store
+Thumbs.db
+desktop.ini

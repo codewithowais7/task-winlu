@@ -1,0 +1,132 @@
+# Taskdeck
+
+![Status: work in progress](https://img.shields.io/badge/status-work%20in%20progress-orange)
+![License: MIT](https://img.shields.io/badge/license-MIT-blue)
+![Rust 1.95+](https://img.shields.io/badge/rust-1.95%2B-brown)
+
+A native task manager for Windows 10/11 and Ubuntu, written in Rust with egui. No browser engine and no made-up numbers: when the system does not report a value, you see "–".
+
+## Features
+
+"Done" means built and running on Ubuntu. The Windows version compiles, but has not been tested on a Windows computer yet.
+
+| Page | Status | What you get |
+|---|---|---|
+| Processes | Done | Apps, tree or list view, search, sorting, usage tint. End task, force kill, end tree, suspend, priority, CPU affinity, file location, properties |
+| Performance | Done | CPU (overall and per core), memory, disks, network and GPU, from 60 seconds to 24 hours. Zoom, pan, hover values, CSV/JSON export |
+| Startup apps | Done | Turn programs on or off without deleting their entry |
+| Services | Done | Start, stop, restart, enable and disable (systemd or Windows services) |
+| Users | Done | Usage per signed-in user, expandable to processes |
+| Details | Done | Every process in one plain table, with export |
+| Settings | Done | Theme, accent colour, size, tray, history |
+
+See the [roadmap](#roadmap) for what is planned.
+
+**Keys:** `Ctrl+F` search, `Del` end task, `Space` pause, `1`–`7` pages, arrows move, `Enter` properties, `Esc` back. In a chart: drag to move, `Ctrl`+wheel to zoom, double-click to reset.
+
+## Better than the built-in tools
+
+- **"What caused that spike?"** Hover a CPU, memory or disk chart, even hours later, to see the busiest programs at that moment.
+- **24 hours of history** that survives a restart. Periods when Taskdeck was not running stay visibly empty.
+- **It cannot kill the wrong process.** Processes are identified by ID and start time, so a reused ID is refused.
+- **Admin rights for one action at a time.** You are asked (UAC or polkit) only when an action needs it. The app itself stays unprivileged.
+- **It lets a laptop GPU sleep** instead of waking it to measure it.
+- **The tray mode closes the window completely** and keeps recording with a fraction of the memory.
+
+## Tech stack
+
+Rust (edition 2024), [egui/eframe](https://github.com/emilk/egui) with OpenGL, `egui_plot` for charts, `/proc`, `/sys` and systemd on Linux, the Win32 API through `windows-sys` on Windows, and NVML for NVIDIA GPUs.
+
+## Setup on Windows
+
+1. Install [Git](https://git-scm.com/download/win).
+2. Install [Build Tools for Visual Studio](https://visualstudio.microsoft.com/downloads/) with "Desktop development with C++".
+3. Install Rust from [rustup.rs](https://rustup.rs), then open a new PowerShell window.
+4. Clone this repository with the address from GitHub's green "Code" button, then run this in its folder:
+
+```powershell
+cargo run --release
+```
+
+To check, test and build `dist\windows\taskdeck.exe`, one file with nothing to install:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\build-windows.ps1
+```
+
+## Setup on Ubuntu
+
+```sh
+sudo apt install build-essential pkg-config libxkbcommon-x11-0 libegl1 libwayland-client0 curl git
+curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
+```
+
+Open a new terminal, clone this repository, and run `cargo run --release` in its folder. To check, test, build `dist/linux/taskdeck` and add it to your app menu, run `scripts/build-linux.sh --install`.
+
+## Commands
+
+The `cargo` commands are the same on both systems.
+
+| Command | What it does |
+|---|---|
+| `cargo run --release` | Build and open the app |
+| `cargo test` | Run the tests |
+| `cargo clippy --all-targets -- -D warnings` | Run the linter |
+| `scripts/build-linux.sh [--install]` | Linux: check, test, build, and optionally install |
+| `scripts/install-linux.sh [--remove]` | Linux: install the built app for the current user, or remove it |
+| `scripts\build-windows.ps1` | Windows: check, test, build |
+
+## Environment variables
+
+None. Taskdeck has no keys, accounts or servers, so there is no `.env` file to set up.
+
+## Measured
+
+Ubuntu 26.04, GNOME on Wayland, Core i7-14650HX (24 threads), RTX 4060, about 500 processes, updating every second. Ranges are from two runs of 8 to 12 seconds per row.
+
+| | CPU, whole machine | CPU, one core | Private memory |
+|---|---|---|---|
+| Processes page open | 0.16–0.44% | 4–11% | 141–194 MB |
+| Performance page open | 0.08–0.21% | 2–5% | 143–146 MB |
+| Hidden in the tray | 0.02% | 0.5% | 34–36 MB |
+
+The Linux program is 13.8 MB. **The 40 MB memory goal is met only in the tray.** With a window open, about 50 MB is allocated memory and about 90 MB is code from the graphics driver, which every OpenGL program loads.
+
+## Limits
+
+- **Windows status:** the code passes the compiler and linter for Windows, but it has not been run on a Windows computer yet. `scripts\build-windows.ps1` runs the tests there.
+- **Per-process network** counts TCP only. Windows shows it to administrators only; Linux shows other users' processes to root only.
+- **Per-process disk on Windows** includes all reads and writes, such as pipes, because Windows does not separate them.
+- **Intel GPUs on Linux** do not report utilization to normal users.
+- **Always on top** is not possible for a program on Wayland. Use the window's title bar menu.
+- **The tray on GNOME** needs the AppIndicator extension, which Ubuntu includes.
+
+## Folder structure
+
+```text
+src/platform/    system calls, behind the traits in mod.rs (linux/ and windows/)
+src/telemetry/   data model, 24-hour history, background threads
+src/ui/          the pages
+scripts/         build and install scripts
+packaging/       Linux app menu entry and icon
+.github/         CI and issue templates
+```
+
+The UI only reads finished measurements, so a slow system call never freezes the window.
+
+Settings are in `~/.config/taskdeck` or `%APPDATA%\Taskdeck\config`. History is in `~/.local/share/taskdeck` or `%LOCALAPPDATA%\Taskdeck\data`. Nothing is sent anywhere.
+
+## Roadmap
+
+- [ ] Planned: test and fix everything on real Windows 10 and 11
+- [ ] Planned: icon inside the Windows `.exe`
+- [ ] Planned: `.deb` package and Windows installer
+- [ ] Planned: lower memory use while the window is open
+
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) and the [Code of Conduct](CODE_OF_CONDUCT.md). Report security problems as described in [SECURITY.md](SECURITY.md).
+
+## License
+
+[MIT](LICENSE), © 2026 Mohammad Owais

@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Taskdeck
+GenericName=Task Manager
+Comment=See what is using your computer, now and over the last 24 hours
+Exec=taskdeck
+Icon=taskdeck
+Terminal=false
+Categories=System;Monitor;
+Keywords=task;manager;process;cpu;memory;monitor;
+StartupWMClass=taskdeck

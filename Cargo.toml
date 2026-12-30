@@ -6,6 +6,7 @@ rust-version = "1.95"
 description = "Lightweight native task manager for Windows and Linux with 24 hours of history"
 license = "MIT"
 readme = "README.md"
+repository = "https://github.com/codewithowais7/taskdeck"
 keywords = ["task-manager", "system-monitor", "process", "egui"]
 categories = ["gui", "visualization"]
 

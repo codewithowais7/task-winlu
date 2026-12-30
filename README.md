@@ -42,9 +42,11 @@ Rust (edition 2024), [egui/eframe](https://github.com/emilk/egui) with OpenGL, `
 1. Install [Git](https://git-scm.com/download/win).
 2. Install [Build Tools for Visual Studio](https://visualstudio.microsoft.com/downloads/) with "Desktop development with C++".
 3. Install Rust from [rustup.rs](https://rustup.rs), then open a new PowerShell window.
-4. Clone this repository with the address from GitHub's green "Code" button, then run this in its folder:
+4. Clone and run:
 
 ```powershell
+git clone https://github.com/codewithowais7/taskdeck.git
+cd taskdeck
 cargo run --release
 ```
 
@@ -61,7 +63,15 @@ sudo apt install build-essential pkg-config libxkbcommon-x11-0 libegl1 libwaylan
 curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
 ```
 
-Open a new terminal, clone this repository, and run `cargo run --release` in its folder. To check, test, build `dist/linux/taskdeck` and add it to your app menu, run `scripts/build-linux.sh --install`.
+Open a new terminal, then clone and run:
+
+```sh
+git clone https://github.com/codewithowais7/taskdeck.git
+cd taskdeck
+cargo run --release
+```
+
+To check, test, build `dist/linux/taskdeck` and add it to your app menu, run `scripts/build-linux.sh --install`.
 
 ## Commands
 

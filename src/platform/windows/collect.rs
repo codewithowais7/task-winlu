@@ -116,6 +116,8 @@ pub struct Windows {
     query: Option<Query>,
     performance: Option<Counter>,
     paging: Option<Counter>,
+    /// Memory that holds cached data and can be handed out at once.
+    standby: [Option<Counter>; 3],
     disk: [Option<Counter>; 5],
     buf: Vec<u64>,
 }
@@ -140,6 +142,11 @@ impl Windows {
             os: os_name(),
             performance: add(r"\Processor Information(_Total)\% Processor Performance"),
             paging: add(r"\Paging File(_Total)\% Usage"),
+            standby: [
+                add(r"\Memory\Standby Cache Core Bytes"),
+                add(r"\Memory\Standby Cache Normal Priority Bytes"),
+                add(r"\Memory\Standby Cache Reserve Bytes"),
+            ],
             disk: [
                 add(r"\PhysicalDisk(*)\% Idle Time"),
                 add(r"\PhysicalDisk(*)\Disk Read Bytes/sec"),
@@ -208,12 +215,15 @@ impl Windows {
         let limit = p.CommitLimit as u64 * page;
         let swap_total = limit.saturating_sub(s.ullTotalPhys);
         let paged = self.paging.as_ref().and_then(Counter::value).unwrap_or(0.0);
+        // `SystemCache` of GetPerformanceInfo can be off by a gigabyte. It is only the fallback.
+        let standby: Option<f64> = self.standby.iter().map(|c| c.as_ref()?.value()).sum();
+        let cached = standby.map_or(p.SystemCache as u64 * page, |v| v as u64).min(s.ullAvailPhys);
         Mem {
             total: s.ullTotalPhys,
             available: s.ullAvailPhys,
             used: s.ullTotalPhys.saturating_sub(s.ullAvailPhys),
-            free: s.ullAvailPhys,
-            cached: p.SystemCache as u64 * page,
+            free: s.ullAvailPhys - cached,
+            cached,
             swap_total,
             swap_used: (swap_total as f64 * paged / 100.0) as u64,
             committed: p.CommitTotal as u64 * page,
@@ -814,6 +824,7 @@ mod tests {
         let me = s.procs.iter().find(|p| p.pid == std::process::id()).unwrap();
         assert!(me.cpu > 0.0 && !me.exe.is_empty() && !me.cmd.is_empty() && !me.user.is_empty());
         assert!(s.mem.total > s.mem.used && s.cpu.logical > 0);
+        assert!(s.mem.cached > 0 && s.mem.cached + s.mem.free == s.mem.available);
         // Windows has no interface for the processor's temperature.
         assert_eq!(s.cpu.temp, None);
     }

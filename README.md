@@ -8,7 +8,7 @@ A native task manager for Windows 10/11 and Ubuntu, written in Rust with egui. N
 
 ## Features
 
-"Done" means built and running on Ubuntu. The Windows version compiles, but has not been tested on a Windows computer yet.
+"Done" means built and running on Ubuntu and on Windows 11. Windows 10 has not been tested yet.
 
 | Page | Status | What you get |
 |---|---|---|
@@ -92,6 +92,8 @@ None. Taskdeck has no keys, accounts or servers, so there is no `.env` file to s
 
 ## Measured
 
+### Ubuntu
+
 Ubuntu 26.04, GNOME on Wayland, Core i7-14650HX (24 threads), RTX 4060, about 500 processes, updating every second. Ranges are from two runs of 8 to 12 seconds per row.
 
 | | CPU, whole machine | CPU, one core | Private memory |
@@ -102,9 +104,24 @@ Ubuntu 26.04, GNOME on Wayland, Core i7-14650HX (24 threads), RTX 4060, about 50
 
 The Linux program is 13.8 MB. **The 40 MB memory goal is met only in the tray.** With a window open, about 50 MB is allocated memory and about 90 MB is code from the graphics driver, which every OpenGL program loads.
 
+### Windows
+
+Windows 11 Home (build 26300), the same computer, about 325 processes, updating every second. Ranges are from several runs of 8 to 12 seconds per row.
+
+| | CPU, whole machine | CPU, one core | Private memory |
+|---|---|---|---|
+| Processes page open | 0.03–0.06% | 0.8–1.4% | 112–127 MB |
+| Performance page open | 0.03–0.07% | 0.6–1.8% | 113–127 MB |
+| Started in the tray, window never opened | 0.01% | 0.2% | 32 MB |
+| Hidden in the tray after the window was open | 0.00–0.01% | 0.0–0.3% | 95–120 MB |
+
+The Windows program is 7.1 MB. After the window has been open once, the graphics driver stays loaded, so **on Windows the 40 MB goal is met only until the window is first opened.**
+
 ## Limits
 
-- **Windows status:** the code passes the compiler and linter for Windows, but it has not been run on a Windows computer yet. `scripts\build-windows.ps1` runs the tests there.
+- **Windows status:** tested on one Windows 11 laptop with an Intel CPU and an NVIDIA GPU, as a standard user and with UAC. Not tested: Windows 10, AMD and Intel GPUs, Windows display scaling other than 100%, several signed-in users, and whether a laptop GPU stays asleep.
+- **CPU temperature on Windows** is shown as "–". Windows has no reliable source for it without a driver.
+- **System processes on Windows** show "–" for user and path unless Taskdeck runs as administrator.
 - **Per-process network** counts TCP only. Windows shows it to administrators only; Linux shows other users' processes to root only.
 - **Per-process disk on Windows** includes all reads and writes, such as pipes, because Windows does not separate them.
 - **Intel GPUs on Linux** do not report utilization to normal users.
@@ -128,7 +145,8 @@ Settings are in `~/.config/taskdeck` or `%APPDATA%\Taskdeck\config`. History is 
 
 ## Roadmap
 
-- [ ] Planned: test and fix everything on real Windows 10 and 11
+- [x] Test and fix on a real Windows 11 computer
+- [ ] Planned: test on Windows 10
 - [ ] Planned: icon inside the Windows `.exe`
 - [ ] Planned: `.deb` package and Windows installer
 - [ ] Planned: lower memory use while the window is open

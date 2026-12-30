@@ -1,0 +1,160 @@
+//! Properties drawer for one process.
+
+use super::format as f;
+use super::icons::Icon;
+use super::theme::Palette;
+use super::{State, widgets};
+use crate::telemetry::engine::Job;
+use crate::telemetry::model::*;
+use eframe::egui::{self, Align, RichText, Ui};
+use std::time::{Duration, Instant};
+
+const REFRESH: Duration = Duration::from_secs(2);
+
+#[derive(Default)]
+pub struct Inspector {
+    target: Option<ProcRef>,
+    details: Option<Result<Details, ActionError>>,
+    asked: Option<Instant>,
+}
+
+impl Inspector {
+    pub fn open(&mut self, p: ProcRef) {
+        if self.target.as_ref() != Some(&p) {
+            *self = Self { target: Some(p), ..Self::default() };
+        }
+    }
+    pub fn close(&mut self) {
+        *self = Self::default();
+    }
+    pub fn is_open(&self) -> bool {
+        self.target.is_some()
+    }
+    pub fn receive(&mut self, p: &ProcRef, d: Result<Details, ActionError>) {
+        if self.target.as_ref() == Some(p) {
+            self.details = Some(d);
+        }
+    }
+}
+
+pub fn show(ui: &mut Ui, p: &Palette, st: &mut State) {
+    let Some(target) = st.inspector.target.clone() else { return };
+    if !matches!(st.inspector.details, Some(Err(_))) && !st.paused && st.inspector.asked.is_none_or(|t| t.elapsed() > REFRESH) {
+        st.inspector.asked = Some(Instant::now());
+        st.engine.request(Job::Inspect(target.clone()));
+    }
+    let snap = st.snap.clone();
+    let proc = snap.procs.iter().find(|q| q.pid == target.pid && q.start == target.start);
+    let frame = egui::Frame::new().fill(p.panel).inner_margin(14);
+    egui::Panel::right("inspector").default_size(340.0).min_size(280.0).max_size(560.0).frame(frame).show(ui, |ui| {
+        ui.horizontal(|ui| {
+            ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
+                if widgets::icon_button(ui, p, Icon::Close, "Close (Esc)").clicked() {
+                    st.inspector.close();
+                }
+                ui.with_layout(egui::Layout::left_to_right(Align::Center), |ui| {
+                    ui.add(egui::Label::new(RichText::new(&target.name).size(17.0).color(p.text)).truncate());
+                });
+            });
+        });
+        let Some(q) = proc else {
+            ui.label(RichText::new("This process has ended.").color(p.muted));
+            return;
+        };
+        egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
+            let mut items = vec![
+                ("PID", q.pid.to_string()),
+                ("Status", q.state.label().into()),
+                ("CPU", f::pct(q.cpu)),
+                ("Memory", f::bytes(q.mem)),
+                ("Read", f::opt(q.disk_read, f::rate)),
+                ("Written", f::opt(q.disk_write, f::rate)),
+                ("Network (TCP)", f::opt(q.net, f::bits)),
+                ("User", if q.user.is_empty() { f::NONE.into() } else { q.user.to_string() }),
+                ("Started", f::stamp(q.started)),
+                ("Running for", f::duration(snap.time - q.started)),
+                ("Priority", q.priority.to_string()),
+            ];
+            let parent = snap.procs.iter().find(|x| x.pid == q.ppid && x.start <= q.start);
+            items.push(("Parent", parent.map_or_else(|| q.ppid.to_string(), |x| format!("{} ({})", x.name, x.pid))));
+            ui.add_space(6.0);
+            widgets::facts(ui, p, &items);
+            copyable(ui, p, "Executable", &q.exe);
+            copyable(ui, p, "Command line", &q.cmd);
+
+            let d = match &st.inspector.details {
+                None => {
+                    ui.spinner();
+                    return;
+                }
+                Some(Err(e)) => {
+                    ui.label(RichText::new(format!("No further details: {e}.")).color(p.muted));
+                    return;
+                }
+                Some(Ok(d)) => d,
+            };
+            for (k, v) in &d.facts {
+                line(ui, p, k, v);
+            }
+            if !d.affinity.is_empty() {
+                let on = d.affinity.iter().filter(|c| **c).count();
+                line(ui, p, "CPU affinity", &format!("{on} of {} logical processors", d.affinity.len()));
+            }
+            ui.add_space(8.0);
+            section(ui, p, "Memory", d.memory.len(), true, |ui| {
+                let max = d.memory.iter().map(|m| m.1).max().unwrap_or(1).max(1);
+                for (k, v) in &d.memory {
+                    line(ui, p, k, &f::bytes(*v));
+                    let (r, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 3.0), egui::Sense::hover());
+                    ui.painter().rect_filled(r, 1.5, p.raised);
+                    let w = r.width() * (*v as f64 / max as f64) as f32;
+                    ui.painter().rect_filled(egui::Rect::from_min_size(r.min, egui::vec2(w, 3.0)), 1.5, p.mem);
+                }
+            });
+            section(ui, p, d.files_label, d.files.len(), false, |ui| list(ui, p, &d.files, "None that you may see."));
+            let note = d.env_note.as_deref().unwrap_or("Empty.");
+            section(ui, p, "Environment", d.env.len(), false, |ui| list(ui, p, &d.env, note));
+        });
+    });
+}
+
+fn line(ui: &mut Ui, p: &Palette, k: &str, v: &str) {
+    ui.horizontal(|ui| {
+        ui.label(RichText::new(k).small().color(p.muted));
+        ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
+            ui.add(egui::Label::new(RichText::new(v).color(p.text)).truncate().selectable(true)).on_hover_text(v);
+        });
+    });
+}
+
+fn copyable(ui: &mut Ui, p: &Palette, k: &str, v: &str) {
+    if v.is_empty() {
+        return;
+    }
+    ui.add_space(4.0);
+    ui.horizontal(|ui| {
+        ui.label(RichText::new(k).small().color(p.muted));
+        if ui.small_button("Copy").clicked() {
+            ui.ctx().copy_text(v.into());
+        }
+    });
+    let short: String = v.chars().take(400).collect();
+    ui.add(egui::Label::new(RichText::new(short).monospace().size(11.5).color(p.text)).wrap().selectable(true));
+}
+
+fn section(ui: &mut Ui, p: &Palette, title: &str, n: usize, open: bool, body: impl FnOnce(&mut Ui)) {
+    let head = RichText::new(format!("{title} ({n})")).color(p.text);
+    egui::CollapsingHeader::new(head).id_salt(title).default_open(open).show(ui, body);
+}
+
+fn list(ui: &mut Ui, p: &Palette, items: &[String], empty: &str) {
+    if items.is_empty() {
+        ui.label(RichText::new(empty).color(p.muted));
+        return;
+    }
+    egui::ScrollArea::vertical().max_height(260.0).show_rows(ui, 16.0, items.len(), |ui, range| {
+        for s in &items[range] {
+            ui.add(egui::Label::new(RichText::new(s).monospace().size(11.5).color(p.muted)).truncate().selectable(true)).on_hover_text(s);
+        }
+    });
+}

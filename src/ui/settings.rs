@@ -39,7 +39,7 @@ fn native_wayland() -> bool {
 
 pub fn show(ui: &mut Ui, p: &Palette, st: &mut State) {
     egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
-        ui.set_max_width(720.0);
+        ui.set_max_width(ui.available_width().min(720.0));
         let switch = |ui: &mut Ui, on: &mut bool, label: &str| {
             let r = widgets::toggle(ui, p, *on, label);
             if r.clicked() {

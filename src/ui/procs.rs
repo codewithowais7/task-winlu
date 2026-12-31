@@ -253,7 +253,7 @@ pub fn show(ui: &mut Ui, p: &Palette, st: &mut State, t: usize) {
     // How busy a cell is. Headings of groups never are.
     let load = |i: usize, c: Col| list.get(i).filter(|r| !matches!(r.key, Key::Section(_))).map_or(0.0, |r| heat(c, &r.sums, &snap));
     ui.scope(|ui| {
-        egui::ScrollArea::horizontal().auto_shrink(false).show(ui, |ui| {
+        let wide = egui::ScrollArea::horizontal().auto_shrink(false).show(ui, |ui| {
             ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
             ui.visuals_mut().table.cell_margin = egui::Margin::ZERO;
             let mut b = TableBuilder::new(ui)
@@ -322,6 +322,7 @@ pub fn show(ui: &mut Ui, p: &Palette, st: &mut State, t: usize) {
             });
             table.pulled = scroll::pull(ui, &body);
         });
+        scroll::hold(ui, &wide);
     });
     if table.hover != hover {
         ui.ctx().request_repaint();

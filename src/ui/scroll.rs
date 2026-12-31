@@ -9,7 +9,7 @@
 //! to fit the events of the touchpad to the frames of the screen.
 
 use eframe::egui::containers::scroll_area::ScrollAreaOutput;
-use eframe::egui::{Context, Event, Modifiers, MouseWheelSource, MouseWheelUnit, Pos2, RawInput, TouchPhase, Ui, Vec2};
+use eframe::egui::{Context, Event, Id, Modifiers, MouseWheelSource, MouseWheelUnit, Pos2, RawInput, TouchPhase, Ui, Vec2};
 use std::collections::VecDeque;
 use std::time::Duration;
 
@@ -37,6 +37,10 @@ const BEAT: f64 = 0.008;
 const SILENT: f64 = 0.05;
 /// Time constant, in seconds, in which a list gets to where the fingers are.
 const CATCH_UP: f32 = 0.012;
+/// How far the pointer may shake while fingers rest and when they leave.
+const SHAKE: f32 = 12.0;
+/// Where a list notes that it is stretched.
+const STRETCHED: &str = "stretched";
 
 pub struct Wheel {
     /// When something scrolled and how far, for the last three slices.
@@ -47,6 +51,13 @@ pub struct Wheel {
     beat: f64,
     /// Between the first and the last event of fingers. Only Wayland tells.
     touch: bool,
+    /// The system has said before when fingers leave. For a wheel with fine steps, which moves by
+    /// points like fingers, it never does.
+    told: bool,
+    /// Where the pointer was when the fingers moved last.
+    at: Option<Pos2>,
+    /// The fingers hold a stretched list.
+    holds: bool,
     /// How far the list is ahead of the events of these fingers.
     ahead: Vec2,
     run: Option<Run>,
@@ -61,7 +72,8 @@ struct Run {
 
 impl Default for Wheel {
     fn default() -> Self {
-        Self { steps: VecDeque::new(), fading: false, last: 0.0, beat: BEAT, touch: false, ahead: Vec2::ZERO, run: None }
+        let (touch, told, holds) = (false, false, false);
+        Self { steps: VecDeque::new(), fading: false, last: 0.0, beat: BEAT, touch, told, at: None, holds, ahead: Vec2::ZERO, run: None }
     }
 }
 
@@ -70,6 +82,8 @@ impl Wheel {
     pub fn name(&mut self, ctx: &Context, input: &mut RawInput) {
         let before = ctx.input(|i| i.time);
         let now = input.time.unwrap_or(before);
+        let pointer = ctx.input(|i| i.pointer.latest_pos());
+        let stretched = ctx.data_mut(|d| d.remove_temp::<()>(Id::unique(STRETCHED))).is_some();
         self.run_on(now, &mut input.events);
         let ends = |phase: &TouchPhase| matches!(phase, TouchPhase::End | TouchPhase::Cancel);
         let mut left = input.events.iter().filter(|e| matches!(e, Event::MouseWheel { phase, .. } if !ends(phase))).count();
@@ -88,14 +102,17 @@ impl Wheel {
                 if speed != Vec2::ZERO && *phase == TouchPhase::End && modifiers.is_none() {
                     // For egui the movement goes on.
                     (*delta, *phase, *source) = (step, TouchPhase::Move, MouseWheelSource::Momentum);
-                    self.run = Some(Run { speed, time: now, pointer: ctx.input(|i| i.pointer.latest_pos()) });
+                    self.run = Some(Run { speed, time: now, pointer });
                 }
+                self.told |= self.touch;
                 self.touch = false;
                 self.steps.clear();
                 continue;
             }
             // Only fingers on Wayland move by points. After a mouse wheel nobody says that they start.
             let fingers = *unit == MouseWheelUnit::Point;
+            // Fingers would have left before. This is a wheel that has reached its next notch.
+            self.told &= fingers || !self.touch;
             if fingers && (!self.touch || now - self.last >= RESTING) {
                 *phase = TouchPhase::Start;
             }
@@ -103,7 +120,7 @@ impl Wheel {
                 self.steps.clear();
                 (self.fading, self.ahead, self.run) = (false, Vec2::ZERO, None);
             }
-            (self.touch, self.last) = (fingers, now);
+            (self.touch, self.last, self.at) = (fingers, now, pointer);
             if !fingers {
                 *source = self.kind(now, *delta);
             } else {
@@ -119,11 +136,24 @@ impl Wheel {
             }
             left -= 1;
         }
+        // Fingers that rest cannot move the pointer.
+        let still = self.at.zip(pointer).is_some_and(|(at, now)| at.distance(now) < SHAKE);
+        self.holds = self.touch && self.told && stretched && still;
         if self.touch {
             let (delta, _) = self.follow(now, before, way);
-            if delta != Vec2::ZERO {
-                let (unit, phase, source, modifiers) = (MouseWheelUnit::Point, TouchPhase::Move, MouseWheelSource::Trackpad, Modifiers::NONE);
+            // egui takes fingers that rest for a second for gone, and lets the list go. Here the
+            // system will tell, so they start again before that.
+            let quiet = now - before + f64::from(ctx.input(|i| i.time_since_last_scroll()));
+            let again = self.holds && quiet > RESTING / 2.0;
+            let mut tell = |phase, delta| {
+                let (unit, source, modifiers) = (MouseWheelUnit::Point, MouseWheelSource::Trackpad, Modifiers::NONE);
                 input.events.push(Event::MouseWheel { unit, delta, phase, source, modifiers });
+            };
+            if again {
+                tell(TouchPhase::Start, Vec2::ZERO);
+            }
+            if delta != Vec2::ZERO {
+                tell(TouchPhase::Move, delta);
             }
         }
     }
@@ -204,9 +234,8 @@ impl Wheel {
     /// Adds the next step of a list that runs on. Anything else that the user does ends it.
     fn run_on(&mut self, now: f64, events: &mut Vec<Event>) {
         let Some(run) = &mut self.run else { return };
-        // The pointer may shake a little when the fingers leave.
         let other = |e: &Event| match e {
-            Event::PointerMoved(at) => run.pointer.is_none_or(|p| p.distance(*at) > 12.0),
+            Event::PointerMoved(at) => run.pointer.is_none_or(|p| p.distance(*at) > SHAKE),
             Event::MouseMoved(_) => false,
             _ => true,
         };
@@ -222,9 +251,9 @@ impl Wheel {
     }
 
     /// Draws once more when a scroll movement is over. Without it a stretched list would stay as it
-    /// is until something else happens.
+    /// is until something else happens. That is right only while fingers hold it.
     pub fn wake(&self, ctx: &Context) {
-        if ctx.input(|i| i.is_scrolling()) {
+        if ctx.input(|i| i.is_scrolling()) && !self.holds {
             let over = if self.touch { RESTING } else { PAUSE };
             let rest = over + 0.005 - f64::from(ctx.input(|i| i.time_since_last_scroll()));
             ctx.request_repaint_after(Duration::from_secs_f64(rest.max(0.0)));
@@ -232,10 +261,19 @@ impl Wheel {
     }
 }
 
+/// Lets fingers that rest on the touchpad hold a list that is stretched. Every scroll area needs
+/// this after it was shown.
+pub fn hold<R>(ui: &Ui, out: &ScrollAreaOutput<R>) {
+    if out.state.overscroll() != Vec2::ZERO {
+        ui.data_mut(|d| d.insert_temp(Id::unique(STRETCHED), ()));
+    }
+}
+
 /// Lets a list inside another scroll area stretch when it already rests at its end. egui offers
 /// such a movement to the outer area, which cannot use it. Returns the offset that the list
 /// needs in the next frame. From there on egui stretches it by itself.
 pub fn pull<R>(ui: &Ui, out: &ScrollAreaOutput<R>) -> Option<f32> {
+    hold(ui, out);
     let room = out.content_size.y - out.inner_rect.height();
     let (delta, source) = ui.input(|i| (-i.smooth_scroll_delta().y, i.scroll_source()));
     let wanted = delta != 0.0 && source == Some(MouseWheelSource::Trackpad);
@@ -261,18 +299,22 @@ mod tests {
         Event::MouseWheel { unit, delta: vec2(0.0, y), phase, source: MouseWheelSource::Unknown, modifiers: Modifiers::NONE }
     }
 
-    /// Runs one frame of a 300 point high list with 2000 points of content. Returns its offset.
-    fn frame(ctx: &Context, wheel: &mut Wheel, pulled: &mut Option<f32>, time: f64, events: Vec<Event>, nested: bool) -> f32 {
+    /// Runs one frame of a 300 point high list with 2000 points of content. Returns its offset and
+    /// when the window wants to be drawn again if nothing happens.
+    fn frame(ctx: &Context, wheel: &mut Wheel, pulled: &mut Option<f32>, time: f64, events: Vec<Event>, nested: bool) -> (f32, Duration) {
         let mut input = RawInput {
             time: Some(time),
             screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(400.0, 300.0))),
-            events: vec![Event::PointerMoved(pos2(100.0, 100.0))],
+            events,
             ..Default::default()
         };
-        input.events.extend(events);
+        if ctx.input(|i| i.pointer.latest_pos().is_none()) {
+            input.events.insert(0, Event::PointerMoved(pos2(100.0, 100.0)));
+        }
         wheel.name(ctx, &mut input);
         let mut offset = 0.0;
         let out = ctx.run_ui(input, |ui| {
+            wheel.wake(ui.ctx());
             ui.set_clip_rect(ui.ctx().content_rect());
             let mut list = |ui: &mut Ui| {
                 let mut area = ScrollArea::vertical().auto_shrink(false).max_height(300.0);
@@ -288,8 +330,9 @@ mod tests {
                 if nested { ScrollArea::horizontal().show(ui, list).inner } else { list(ui) }
             });
         });
+        let delay = out.viewport_output.values().map(|v| v.repaint_delay).min();
         out.drop_without_applying_deltas();
-        offset
+        (offset, delay.unwrap())
     }
 
     /// Scrolls with `lines` per step. Returns the furthest offset and the one long after.
@@ -300,7 +343,7 @@ mod tests {
             for i in 0..frames {
                 time += 1.0 / 60.0;
                 let events = if i % 4 == 0 && lines != 0.0 { vec![event(MouseWheelUnit::Line, lines, TouchPhase::Move)] } else { vec![] };
-                let offset = frame(&ctx, &mut wheel, &mut pulled, time, events, nested);
+                let (offset, _) = frame(&ctx, &mut wheel, &mut pulled, time, events, nested);
                 let beyond = if lines > 0.0 { -offset } else { offset - ROOM };
                 far = far.max(beyond);
                 if i + 1 == frames {
@@ -394,7 +437,7 @@ mod tests {
     impl Pad {
         fn step(&mut self, events: Vec<Event>) -> f32 {
             self.time += 1.0 / 60.0;
-            frame(&self.ctx, &mut self.wheel, &mut self.pulled, self.time, events, true)
+            frame(&self.ctx, &mut self.wheel, &mut self.pulled, self.time, events, true).0
         }
         fn fingers(&mut self, phase: TouchPhase, points: f32) -> f32 {
             self.step(vec![event(MouseWheelUnit::Point, points, phase)])
@@ -419,6 +462,26 @@ mod tests {
             out.drop_without_applying_deltas();
             delay.unwrap()
         }
+        /// Nothing happens for `secs`, and the window is drawn only when it asks for it, as in the
+        /// program. Returns the offset in every frame.
+        fn rest(&mut self, secs: f64) -> Vec<f32> {
+            let (end, mut way) = (self.time + secs, vec![]);
+            while self.time < end {
+                let (y, delay) = frame(&self.ctx, &mut self.wheel, &mut self.pulled, self.time, vec![], true);
+                way.push(y);
+                self.time = end.min(self.time + delay.as_secs_f64().max(1.0 / 60.0));
+            }
+            way
+        }
+        /// A touchpad that has told at least once that fingers left.
+        fn known(y: f32) -> Self {
+            let mut pad = Self::at(y);
+            pad.pull(-1.0, 3);
+            pad.leave();
+            pad.pulled = Some(y);
+            pad.wait(2);
+            pad
+        }
         /// A list that was scrolled down by `y`, at rest.
         fn at(y: f32) -> Self {
             let mut pad = Self::default();
@@ -442,7 +505,7 @@ mod tests {
                     events.push(event(MouseWheelUnit::Point, steps[next].1, phase));
                     next += 1;
                 }
-                let to = frame(&self.ctx, &mut self.wheel, &mut self.pulled, self.time, events, true);
+                let (to, _) = frame(&self.ctx, &mut self.wheel, &mut self.pulled, self.time, events, true);
                 way.push((ms, to - y));
                 y = to;
                 if ms > steps[steps.len() - 1].0 + 100.0 {
@@ -466,6 +529,70 @@ mod tests {
         assert!(quiet > Some(Duration::from_millis(150)), "draws again after {quiet:?}");
         pad.leave();
         assert_eq!(pad.wait(90).last(), Some(&0.0), "springs back once they leave");
+    }
+
+    #[test]
+    fn a_stretched_list_waits_as_long_as_the_fingers_rest() {
+        let mut pad = Pad::known(20.0);
+        pad.pull(20.0, 14);
+        let held = pad.wait(10)[9];
+        assert!(held < -10.0, "stretched {held}");
+        let way = pad.rest(30.0);
+        assert!(way.iter().all(|y| *y == held), "stays at {held} for half a minute, not {way:?}");
+        assert!(way.len() < 5, "and nothing has to be drawn, not {} times", way.len());
+        // Something else on the page changes every second.
+        assert!((0..5).flat_map(|_| { pad.time += 1.0; pad.wait(2) }).all(|y| y == held), "stays when the page is drawn");
+        pad.pull(20.0, 2);
+        let further = pad.wait(10)[9];
+        assert!(further < held, "goes on from there, to {further}");
+        pad.leave();
+        assert_eq!(pad.rest(2.0).last(), Some(&0.0), "springs back once they leave");
+    }
+
+    #[test]
+    fn the_first_step_after_a_long_rest_counts_as_well() {
+        let further = |rest: f64| {
+            let mut pad = Pad::known(20.0);
+            pad.pull(20.0, 14);
+            let held = pad.wait(10)[9];
+            pad.rest(rest);
+            pad.fingers(TouchPhase::Move, 20.0);
+            held - pad.wait(10)[9]
+        };
+        assert!(further(0.2) > 1.0, "goes {} further", further(0.2));
+        assert_eq!(further(5.0), further(0.2));
+    }
+
+    #[test]
+    fn a_wheel_that_looks_like_fingers_cannot_hold_a_list() {
+        // One with fine steps moves by points between two notches, and nobody says when it stops.
+        let mut pad = Pad::known(5.0);
+        for _ in 0..3 {
+            (0..7).for_each(|_| _ = pad.fingers(TouchPhase::Move, 5.0));
+            pad.step(vec![event(MouseWheelUnit::Line, 1.0, TouchPhase::Move)]);
+        }
+        let far = (0..3).map(|_| pad.fingers(TouchPhase::Move, 5.0)).last().unwrap();
+        assert!(far < -5.0, "stretched {far}");
+        assert_eq!(pad.rest(3.0).last(), Some(&0.0), "springs back");
+    }
+
+    #[test]
+    fn a_pointer_that_moves_away_lets_a_stretched_list_go() {
+        // Fingers that rest cannot move it, so these are gone or were a wheel.
+        let mut pad = Pad::known(20.0);
+        pad.pull(20.0, 14);
+        assert!(pad.wait(100)[99] < -10.0, "stretched");
+        pad.step(vec![Event::PointerMoved(pos2(130.0, 100.0))]);
+        assert_eq!(pad.rest(3.0).last(), Some(&0.0), "springs back");
+    }
+
+    #[test]
+    fn fingers_that_rest_on_a_list_without_holding_it_count_as_gone() {
+        // egui shows no hints while something scrolls.
+        let mut pad = Pad::known(500.0);
+        pad.pull(-5.0, 5);
+        pad.rest(2.0);
+        assert!(!pad.ctx.input(|i| i.is_scrolling()));
     }
 
     #[test]

@@ -1,7 +1,7 @@
 //! Settings page.
 
 use super::theme::{ACCENTS, BODY, EDGE, PAD, Palette, strong};
-use super::{Dialog, State, format as f, native_wayland, widgets};
+use super::{Dialog, State, format as f, native_wayland, scroll, widgets};
 use crate::config::Theme;
 use crate::platform;
 use eframe::egui::{self, Align, RichText, Sense, Stroke, Ui, vec2};
@@ -46,7 +46,7 @@ fn group(ui: &mut Ui, p: &Palette, title: &str, body: impl FnOnce(&mut Ui)) {
 }
 
 pub fn show(ui: &mut Ui, p: &Palette, st: &mut State) {
-    egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
+    let out = egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
         // One column in the middle, no wider than is easy to read across.
         let width = (ui.available_width() - 2.0 * EDGE).min(640.0);
         let side = (ui.available_width() - width) / 2.0;
@@ -145,4 +145,5 @@ pub fn show(ui: &mut Ui, p: &Palette, st: &mut State) {
             });
         });
     });
+    scroll::hold(ui, &out);
 }

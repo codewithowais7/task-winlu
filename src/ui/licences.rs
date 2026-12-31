@@ -1,5 +1,6 @@
 //! The licences of Taskdeck and of everything that is part of it.
 
+use super::scroll;
 use super::theme::Palette;
 use eframe::egui::{Label, RichText, ScrollArea, TextStyle, Ui};
 
@@ -16,12 +17,13 @@ pub fn show(ui: &mut Ui, p: &Palette, rest: f32) {
     let room = (ui.ctx().content_rect().height() - rest).max(4.0 * height);
     ui.scope(|ui| {
         ui.spacing_mut().item_spacing.y = 2.0;
-        ScrollArea::both().max_height(room).auto_shrink(false).show_rows(ui, height, lines.len(), |ui, seen| {
+        let out = ScrollArea::both().max_height(room).auto_shrink(false).show_rows(ui, height, lines.len(), |ui, seen| {
             ui.set_min_width(WIDTH - 20.0);
             for line in &lines[seen] {
                 ui.add(Label::new(RichText::new(*line).small().color(p.text)).extend().selectable(true));
             }
         });
+        scroll::hold(ui, &out);
     });
 }
 

@@ -3,7 +3,7 @@
 use super::export::{self, Named};
 use super::format as f;
 use super::theme::{BODY, EDGE, INSET, PAD, Palette, ROUND, strong};
-use super::{State, widgets};
+use super::{State, scroll, widgets};
 use crate::telemetry::history::{CULPRIT_RES, Metric, Point, Window};
 use crate::telemetry::model::*;
 use eframe::egui::{self, Align, Align2, Color32, RichText, Sense, Stroke, Ui, pos2, vec2};
@@ -301,7 +301,7 @@ pub fn show(ui: &mut Ui, p: &Palette, st: &mut State) {
     // The devices stand on the colour of the window's frame, like a sidebar.
     let frame = egui::Frame::new().fill(p.bg.lerp_to_gamma(p.panel, 0.5));
     let r = egui::Panel::left("devices").default_size(264.0).min_size(200.0).max_size(360.0).show_separator_line(false).frame(frame).show(ui, |ui| {
-        egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
+        let out = egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
             ui.spacing_mut().item_spacing.y = 2.0;
             ui.add_space(INSET - 2.0);
             for (i, x) in list.iter().enumerate() {
@@ -311,6 +311,7 @@ pub fn show(ui: &mut Ui, p: &Palette, st: &mut State) {
             }
             ui.add_space(INSET - 2.0);
         });
+        scroll::hold(ui, &out);
     });
     let side = r.response.rect;
     ui.painter().vline(side.right() - 0.5, side.y_range(), Stroke::new(1.0, p.border));
@@ -319,7 +320,7 @@ pub fn show(ui: &mut Ui, p: &Palette, st: &mut State) {
         let panel = &list[at];
         widgets::beside_bar(ui, |ui| head(ui, p, st, panel, snap.time));
         let area = egui::ScrollArea::vertical().auto_shrink(false);
-        area.show(ui, |ui| widgets::beside_bar(ui, |ui| {
+        let out = area.show(ui, |ui| widgets::beside_bar(ui, |ui| {
             let main = (ui.available_height() - 220.0).clamp(200.0, 560.0);
             if panel.id == "cpu" && st.cfg.per_core {
                 cores(ui, p, st, &snap);
@@ -345,6 +346,7 @@ pub fn show(ui: &mut Ui, p: &Palette, st: &mut State) {
             widgets::facts(ui, p, &panel.facts);
             ui.add_space(EDGE);
         }));
+        scroll::hold(ui, &out);
     });
 }
 

@@ -286,13 +286,25 @@ impl Culprits {
         if let Some(&i) = self.lookup.get(name) {
             return i;
         }
-        if self.names.len() >= MAX_NAMES {
-            return 0;
-        }
         self.names.push(name.clone());
         let i = self.names.len() as u16;
         self.lookup.insert(name.clone(), i);
         i
+    }
+
+    /// Drops the names that no slot uses any more. If too many are left, the oldest slots lose theirs.
+    fn make_room(&mut self) {
+        let old = std::mem::take(&mut self.names);
+        self.lookup.clear();
+        let mut slots = std::mem::take(&mut self.slots);
+        let mut latest: Vec<&mut Slot> = slots.iter_mut().collect();
+        latest.sort_unstable_by_key(|s| std::cmp::Reverse(s.bucket));
+        for entry in latest.into_iter().flat_map(|s| s.top.iter_mut().flatten()) {
+            let name = (entry.0 as usize).checked_sub(1).and_then(|i| old.get(i));
+            let fits = |n: &&Str| self.names.len() < MAX_NAMES * 3 / 4 || self.lookup.contains_key(*n);
+            entry.0 = name.filter(fits).map_or(0, |n| self.intern(n));
+        }
+        self.slots = slots;
     }
 
     pub(super) fn restore(&mut self, names: Vec<Str>, slots: Box<[Slot]>) {
@@ -309,6 +321,9 @@ impl Culprits {
             s[0] += p.cpu;
             s[1] += p.mem as f32;
             s[2] += p.disk().unwrap_or(0.0);
+        }
+        if self.names.len() + 3 * TOP > MAX_NAMES {
+            self.make_room();
         }
         let bucket = (t / CULPRIT_RES) as u32;
         if bucket < self.newest {
@@ -541,6 +556,34 @@ mod tests {
         c.record(T0 + 5000.0, &[proc("later", 30.0)]);
         let who = |t: f64| c.during(Metric::Cpu, T0 + t, 1.0).iter().map(|x| x.0.to_string()).collect::<Vec<_>>();
         assert_eq!([who(1000.0), who(2000.0), who(5000.0)], [["before"], ["after"], ["later"]]);
+    }
+
+    #[test]
+    fn new_programs_still_get_a_name_after_many_others() {
+        let mut c = Culprits::default();
+        for i in 0..20_000 {
+            c.record(T0 + f64::from(i) * 10.0, &[proc(&format!("program {i}"), 50.0)]);
+        }
+        let who = |i: i32| c.during(Metric::Cpu, T0 + f64::from(i) * 10.0, 1.0).first().map(|x| x.0.to_string());
+        assert_eq!(who(19_999).as_deref(), Some("program 19999"));
+        // Within the last hours nothing is forgotten either, and memory stays small.
+        for i in 17_500..20_000 {
+            assert_eq!(who(i), Some(format!("program {i}")));
+        }
+        assert!(c.names.len() <= MAX_NAMES, "{}", c.names.len());
+    }
+
+    #[test]
+    fn a_full_table_keeps_the_names_that_are_in_use() {
+        let mut c = Culprits::default();
+        // The first one is in every slot, the others come and go within one of them.
+        for i in 0..30_000 {
+            c.record(T0 + f64::from(i), &[proc("always", 90.0), proc(&format!("short {i}"), 1.0 + (i % 10) as f32)]);
+        }
+        for i in [21_360, 25_000, 29_990] {
+            let top = c.during(Metric::Cpu, T0 + f64::from(i), 1.0);
+            assert_eq!(top.iter().map(|x| &*x.0).collect::<Vec<_>>(), ["always", &format!("short {}", i / 10 * 10 + 9)]);
+        }
     }
 
     fn proc(name: &str, cpu: f32) -> Proc {

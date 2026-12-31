@@ -60,7 +60,7 @@ Settings are in `~/.config/taskdeck` or `%APPDATA%\Taskdeck\config`. History is 
 
 ## Limits
 
-- **Windows** was tested on one Windows 11 laptop with an Intel processor and an NVIDIA GPU, as a standard user and with administrator rights. Not tested: Windows 10, other GPUs, display scaling other than 100%, several signed-in users, and whether the laptop's GPU really stays asleep.
+- **Windows** was tested on one Windows 11 laptop with an Intel processor and an NVIDIA GPU, as a standard user and with administrator rights. A script has also used it on Windows Server 2025, with screens from 1366×768 to 1920×1080 and a display scaling of up to 175%. Not tested: Windows 10, other GPUs, several signed-in users, and whether the laptop's GPU really stays asleep.
 - **Ubuntu** was tested on the same laptop with Ubuntu 26.04 and GNOME 50 on Wayland. On 22.04 and 24.04, CI installs the package and opens the window, but nobody has tried the pages by hand there. Other desktops, such as KDE, and AMD GPUs are not tested.
 - **CPU temperature on Windows** is shown as "–". Windows has no reliable source for it without a driver.
 - **System processes on Windows** show "–" for user and path unless Taskdeck runs as administrator.
@@ -70,7 +70,7 @@ Settings are in `~/.config/taskdeck` or `%APPDATA%\Taskdeck\config`. History is 
 - **Program icons on Linux** come from the PNG files of the icon theme. A program that ships only an SVG icon gets a plain symbol.
 - **On Wayland** a program cannot keep its window on top, and it cannot bring it to the front. Use the menu of the title bar for the first. When you open Taskdeck again while it is minimized or behind other windows, GNOME shows the notice "Taskdeck is ready". Click on it.
 - **The tray on GNOME** needs the AppIndicator extension, which Ubuntu includes.
-- **Less motion:** Taskdeck leaves out its movements when "Animation effects" is off in the Windows settings, or when a Linux desktop asks for it, such as with "Reduced Motion" in the accessibility settings of GNOME. A change counts once you come back to the window. Lists still follow your fingers and run out after a flick. On Windows this is covered by automatic tests only.
+- **Less motion:** Taskdeck leaves out its movements when "Animation effects" is off in the Windows settings, or when a Linux desktop asks for it, such as with "Reduced Motion" in the accessibility settings of GNOME. A change counts once you come back to the window. Lists still follow your fingers and run out after a flick.
 
 ## Measured
 

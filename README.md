@@ -7,14 +7,14 @@ A task manager for Windows and Ubuntu that remembers the last 24 hours. It is a 
 
 <picture>
   <source media="(prefers-color-scheme: light)" srcset="docs/processes-light.png">
-  <img src="docs/processes-dark.png" alt="The list of processes. A terminal at work stands out in colour, everything else is grey.">
+  <img src="docs/processes-dark.png" alt="The list of processes. The cells of a terminal at work are much stronger in colour than all others.">
 </picture>
 
 ## Install
 
 Download the newest version from the [Releases page](https://github.com/codewithowais7/task-winlu/releases/latest). It is for computers with a 64-bit Intel or AMD processor.
 
-**Windows 11:** open `taskwinlu_…_windows.exe`. There is nothing to install. The file is not signed, so Windows may warn at first: choose **More info**, then **Run anyway**.
+**Windows 11:** open `taskwinlu_…_windows.exe`. There is nothing to install. The file is not signed, so Windows may warn at first: choose **More info**, then **Run anyway**. Edge may ask before that whether to keep the download: choose **Keep**, then **Keep anyway**.
 
 **Ubuntu 22.04 or newer:** open a terminal in the folder with the download and run
 
@@ -24,14 +24,24 @@ sudo apt install ./taskwinlu_*_amd64.deb
 
 Then open Task Winlu from the app menu. `sudo apt remove taskwinlu` removes it again.
 
+**Open it with a shortcut:**
+
+| | Keys | How to turn it on |
+|---|---|---|
+| Ubuntu | `Ctrl+Shift+Esc` | By itself, when you open the installed app for the first time |
+| Windows | `Win+Shift+Esc` | Task Winlu asks you once. `Ctrl+Shift+Esc` still opens the task manager of Windows |
+
+If the keys already have another use, Task Winlu leaves them alone. The switch is under **Settings → Behaviour**. On Ubuntu this is one of the custom shortcuts in the keyboard settings of GNOME. On Windows a small helper waits for the keys. It starts when you sign in, and your startup apps list it as "Task Winlu shortcut". Turn the switch off before you remove Task Winlu.
+
 On other systems, [build it yourself](#build-it-yourself).
 
 **New versions:** when there is one, Task Winlu says so in the corner of the window, and **Download** opens the page above. To find out, it asks GitHub for the number of the latest version, at the start and then once a day. As with every visit to a website, GitHub sees your internet address, but the app adds nothing about you or your computer. It downloads and installs nothing by itself. Turn it off under **Settings → About**. On Ubuntu it needs `curl` or `wget`.
 
 ## What makes it different
 
-- **Colour only means load.** The window is grey. A part of the computer turns pale yellow, amber and then red as it gets busier, so the cause of a slow computer stands out.
+- **One colour, and more of it means more load.** The window is grey, and the one other colour is the accent of your desktop. A cell gets stronger as a program gets busier, so the cause of a slow computer stands out.
 - **Lists stretch like a rubber band** when you scroll past their end, with a touchpad and with a mouse wheel, and spring back.
+- **One shortcut away**, also while it is closed: `Ctrl+Shift+Esc` on Ubuntu, `Win+Shift+Esc` on Windows.
 - **"What caused that spike?"** Hover a CPU, memory or disk chart, even hours later, to see the busiest programs around that moment.
 - **24 hours of history** that survives a restart. Periods when Task Winlu was not running stay visibly empty.
 - **It cannot kill the wrong process.** Processes are identified by ID and start time, so a reused ID is refused.
@@ -48,15 +58,15 @@ On other systems, [build it yourself](#build-it-yourself).
 
 | Page | What you get |
 |---|---|
-| Processes | Total CPU, memory, disk, network and GPU use above the columns, with the last minute as a strip. Apps, tree or list view, search, sorting. End task, force kill, end tree, suspend, priority, CPU affinity, file location, properties |
+| Processes | Total CPU, memory, disk, network and GPU use above the columns. Point at one to see its last minute. Apps, tree or list view, search, sorting. End task, force kill, end tree, suspend, priority, CPU affinity, file location, properties |
 | Performance | CPU (overall and per core), memory, disks, network and GPU, from 60 seconds to 24 hours. Zoom, pan, hover values, CSV and JSON export |
 | Startup apps | Turn programs on or off without deleting their entry |
 | Services | Start, stop, restart, enable and disable (systemd or Windows services) |
 | Users | Usage per signed-in user, expandable to processes |
 | Details | Every process in one plain table, with export |
-| Settings | Theme, accent colour, size, tray, history, notice of new versions |
+| Settings | Theme, accent colour, size, shortcut, tray, history, notice of new versions |
 
-**Keys:** `Ctrl+F` search, `Del` end task, `Space` pause, `1`–`7` pages, arrows move, `Enter` properties, `Esc` back. In a chart: drag to move, `Ctrl`+wheel to zoom, double-click to reset.
+**Keys in the window:** `Ctrl+F` search, `Del` end task, `Space` pause, `1`–`7` pages, arrows move, `Enter` properties, `Esc` back. In a chart: drag to move, `Ctrl`+wheel to zoom, double-click to reset.
 
 Settings are in `~/.config/taskwinlu` or `%APPDATA%\Task Winlu\config`. History is in `~/.local/share/taskwinlu` or `%LOCALAPPDATA%\Task Winlu\data`.
 
@@ -70,7 +80,8 @@ Settings are in `~/.config/taskwinlu` or `%APPDATA%\Task Winlu\config`. History 
 - **Per-process disk on Windows** includes all reads and writes, such as pipes, because Windows does not separate them.
 - **Intel GPUs on Linux** do not report utilization to normal users.
 - **Program icons on Linux** come from the PNG files of the icon theme. A program that ships only an SVG icon gets a plain symbol.
-- **On Wayland** a program cannot keep its window on top, and it cannot bring it to the front. Use the menu of the title bar for the first. When you open Task Winlu again while it is minimized or behind other windows, GNOME shows the notice "Task Winlu is ready". Click on it.
+- **On Wayland** a program cannot keep its window on top. Use the menu of the title bar. It cannot bring its window to the front either, so when you open Task Winlu again while it is minimized or behind other windows, it closes that window and opens a new one in front.
+- **The shortcut on Linux** needs GNOME, as Ubuntu has it. On other desktops, add one in the keyboard settings, with the command `taskwinlu`.
 - **The tray on GNOME** needs the AppIndicator extension, which Ubuntu includes.
 - **Less motion:** Task Winlu leaves out its movements when "Animation effects" is off in the Windows settings, or when a Linux desktop asks for it, such as with "Reduced Motion" in the accessibility settings of GNOME. A change counts once you come back to the window. Lists still follow your fingers and run out after a flick.
 

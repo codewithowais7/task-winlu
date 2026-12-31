@@ -10,6 +10,7 @@ mod icon;
 mod pdh;
 mod pointer;
 mod registry;
+mod shortcut;
 mod sockets;
 mod web;
 
@@ -18,6 +19,7 @@ pub use first::first_copy;
 pub use fit::fit;
 pub use icon::{icon, icon_key};
 pub use pointer::event_loop;
+pub use shortcut::{SHORTCUT, SHORTCUT_NOTE, WAIT, installed, set_shortcut, shortcut, wait_for_shortcut};
 pub use web::{fetch, open_page};
 
 use super::{Collector, Control, GpuProbe, Wishes};
@@ -27,6 +29,7 @@ use std::path::PathBuf;
 use windows_sys::Win32::Foundation::*;
 use windows_sys::Win32::Graphics::Dwm::{DWMWA_CAPTION_COLOR, DWMWA_TEXT_COLOR, DwmSetWindowAttribute};
 use windows_sys::Win32::Security::*;
+use windows_sys::Win32::System::Registry::HKEY_CURRENT_USER;
 use windows_sys::Win32::System::Threading::*;
 use windows_sys::Win32::UI::Shell::*;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
@@ -59,18 +62,21 @@ pub fn gpu_probe() -> Box<dyn GpuProbe> {
 }
 
 pub fn is_admin() -> bool {
-    // SAFETY: the token handle is owned here and the buffer matches the requested class.
+    token_number(TokenElevation).is_some_and(|on| on != 0)
+}
+
+/// One number about the rights of this program.
+fn token_number(what: TOKEN_INFORMATION_CLASS) -> Option<u32> {
+    // SAFETY: the token handle is owned here, and the buffer has the size that is passed.
     unsafe {
         let mut token = std::ptr::null_mut();
         if OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &raw mut token) == 0 {
-            return false;
+            return None;
         }
         let token = Handle(token);
-        let mut e = TOKEN_ELEVATION::default();
-        let mut n = 0;
-        let size = size_of::<TOKEN_ELEVATION>() as u32;
-        GetTokenInformation(token.0, TokenElevation, (&raw mut e).cast(), size, &raw mut n) != 0
-            && e.TokenIsElevated != 0
+        let (mut number, mut n) = (0u32, 0);
+        let size = size_of::<u32>() as u32;
+        (GetTokenInformation(token.0, what, (&raw mut number).cast(), size, &raw mut n) != 0).then_some(number)
     }
 }
 
@@ -157,7 +163,9 @@ pub fn wishes() -> Wishes {
     let mut on: BOOL = 1;
     // SAFETY: this setting is one BOOL, and the pointer is to a live local.
     unsafe { SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, (&raw mut on).cast(), 0) };
-    Wishes { dark: None, calm: Some(on == 0) }
+    let accent = registry::Key::open(HKEY_CURRENT_USER, r"Software\Microsoft\Windows\DWM").and_then(|k| k.number("AccentColor"));
+    // Red is in the lowest byte.
+    Wishes { dark: None, calm: Some(on == 0), accent: accent.map(|c| [c as u8, (c >> 8) as u8, (c >> 16) as u8]) }
 }
 
 /// Kernel handle that closes itself.

@@ -15,6 +15,8 @@ use ui::{App, Exit, State};
 const HELP: &str = "Task Winlu: a lightweight task manager
 
   taskwinlu              open the window
+  taskwinlu --shortcut on|off
+                         open it with the keys Ctrl+Shift+Esc (on Windows: Win+Shift+Esc), or no longer
   taskwinlu --snapshot   print one measurement as JSON and exit
   taskwinlu --version    print the version";
 
@@ -23,8 +25,17 @@ fn main() -> eframe::Result {
     match args.iter().map(String::as_str).collect::<Vec<_>>()[..] {
         [] => window(),
         ["--helper", request] => std::process::exit(platform::run_helper(request)),
+        #[cfg(target_os = "windows")]
+        [platform::WAIT] => std::process::exit(if platform::wait_for_shortcut() { 0 } else { 1 }),
         ["--snapshot"] => {
             snapshot();
+            Ok(())
+        }
+        ["--shortcut", on @ ("on" | "off")] => {
+            if let Err(e) = platform::set_shortcut(on == "on") {
+                eprintln!("taskwinlu: {e}");
+                std::process::exit(1);
+            }
             Ok(())
         }
         ["--version"] => {
@@ -87,11 +98,13 @@ fn window() -> eframe::Result {
         }
         // Hiding destroys the window completely. That frees its GPU memory, and it is
         // the only kind of hiding that Wayland supports.
+        let (size, full) = st.size.take().unwrap_or((egui::vec2(1180.0, 760.0), false));
         let options = eframe::NativeOptions {
             viewport: egui::ViewportBuilder::default()
                 .with_app_id("taskwinlu")
                 .with_title("Task Winlu")
-                .with_inner_size([1180.0, 760.0])
+                .with_inner_size(size)
+                .with_maximized(full)
                 .with_min_inner_size([760.0, 480.0])
                 .with_icon(icon()),
             renderer: eframe::Renderer::Glow,

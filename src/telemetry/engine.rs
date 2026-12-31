@@ -2,7 +2,7 @@
 //!
 //! * `sampler`: processes, CPU, memory, disks, network; owns history writes
 //! * `gpu`: vendor drivers can be slow, so they get their own thread
-//! * `worker`: service and startup lists, inspector details
+//! * `worker`: service and startup lists, inspector details, what the shortcut does
 //! * one short-lived thread per action, since an authorization prompt can wait for minutes, and
 //!   per look for a newer version
 
@@ -39,12 +39,14 @@ pub enum Job {
     Services,
     Startup,
     Inspect(ProcRef),
+    Shortcut,
 }
 
 pub enum Event {
     Done { action: Action, result: Result<String, ActionError> },
     Details(ProcRef, Result<Details, ActionError>),
     Update(update::Answer),
+    Shortcut(platform::Shortcut),
 }
 
 pub struct Engine {
@@ -180,6 +182,7 @@ impl Engine {
             match action {
                 Action::Service { .. } => jobs.send(Job::Services).ok(),
                 Action::Startup(..) => jobs.send(Job::Startup).ok(),
+                Action::SetShortcut(_) => jobs.send(Job::Shortcut).ok(),
                 _ => None,
             };
             tx.send(Event::Done { action, result }).ok();
@@ -209,6 +212,7 @@ fn worker(s: &Shared, c: &dyn Control, jobs: &Receiver<Job>, tx: &Sender<Event>)
                 let d = c.inspect(&p);
                 tx.send(Event::Details(p, d)).ok();
             }
+            Job::Shortcut => _ = tx.send(Event::Shortcut(platform::shortcut())),
         }
         s.repaint();
     }

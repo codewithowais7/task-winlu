@@ -77,6 +77,20 @@ impl Key {
         if r == ERROR_SUCCESS { Ok(()) } else { Err(r) }
     }
 
+    pub fn set_string(&self, name: &str, text: &str) -> Result<(), u32> {
+        let data = wide(text);
+        // SAFETY: both buffers outlive the call, and the size counts the bytes with the terminator.
+        let r = unsafe { RegSetValueExW(self.0, wide(name).as_ptr(), 0, REG_SZ, data.as_ptr().cast(), size_of_val(&*data) as u32) };
+        if r == ERROR_SUCCESS { Ok(()) } else { Err(r) }
+    }
+
+    /// It is fine if there is no such value.
+    pub fn remove(&self, name: &str) -> Result<(), u32> {
+        // SAFETY: the name outlives the call.
+        let r = unsafe { RegDeleteValueW(self.0, wide(name).as_ptr()) };
+        if matches!(r, ERROR_SUCCESS | ERROR_FILE_NOT_FOUND) { Ok(()) } else { Err(r) }
+    }
+
     /// All string values as `(name, data)`.
     pub fn strings(&self) -> Vec<(String, String)> {
         let mut out = Vec::new();

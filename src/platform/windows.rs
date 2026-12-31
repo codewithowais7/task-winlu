@@ -17,7 +17,7 @@ mod web;
 pub use end::watch_end;
 pub use first::first_copy;
 pub use fit::fit;
-pub use icon::{icon, icon_key};
+pub use icon::icon;
 pub use pointer::event_loop;
 pub use shortcut::{SHORTCUT, SHORTCUT_NOTE, WAIT, installed, set_shortcut, shortcut, wait_for_shortcut};
 pub use web::{fetch, open_page};

@@ -103,6 +103,30 @@ pub fn stamp(unix: f64) -> String {
     format!("{y:04}-{mo:02}-{d:02} {h:02}:{m:02}:{s:02}")
 }
 
+/// A moment in the past in few letters: only the time today, and the day without the year otherwise.
+pub fn moment(unix: f64, now: f64) -> String {
+    const MONTHS: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+    let (y, mo, d, h, m, s) = local(unix);
+    let today = local(now);
+    if (y, mo, d) == (today.0, today.1, today.2) {
+        return format!("{h:02}:{m:02}:{s:02}");
+    }
+    let month = MONTHS[(mo - 1).clamp(0, 11) as usize];
+    // On the first days of a year, the last ones of the old year are still near.
+    if (0.0..300.0 * 86400.0).contains(&(now - unix)) { format!("{d} {month}, {h:02}:{m:02}") } else { format!("{d} {month} {y}") }
+}
+
+/// `a` of `b`, in two parts. The first is the number that matters. The unit stands only once when
+/// both have the same.
+pub fn part_of(a: &str, b: &str) -> (String, String) {
+    let unit = |s: &str| s.rsplit_once(' ').map(|(v, u)| (v.to_owned(), u.to_owned()));
+    let first = match (unit(a), unit(b)) {
+        (Some((v, x)), Some((_, y))) if x == y => v,
+        _ => a.to_owned(),
+    };
+    (first, format!(" / {b}"))
+}
+
 /// Seconds from UTC to local time, within one day.
 pub fn utc_offset(unix: f64) -> f64 {
     let (_, _, _, h, m, s) = local(unix);
@@ -147,6 +171,29 @@ mod tests {
         assert_eq!([0.0, 30e3, 12.0 * 1_048_576.0].map(table_rate), ["0 MB/s", "0 MB/s", "12.0 MB/s"]);
         assert_eq!([0.0, 12_500.0, 125e6].map(table_bits), ["0 Mbps", "0.1 Mbps", "1,000 Mbps"]);
         assert_eq!([0.0, 0.04, 21.34, 100.0].map(table_pct), ["0%", "0%", "21.3%", "100.0%"]);
+    }
+
+    #[test]
+    fn a_moment_says_only_what_is_not_obvious() {
+        let (_, _, _, h, m, s) = local(1_790_000_000.0);
+        // Noon of a day, in whatever time zone this runs.
+        let noon = 1_790_000_000.0 - f64::from(h * 3600 + m * 60 + s) + 43200.0;
+        let (y, mo, d, ..) = local(noon);
+        assert_eq!(moment(noon - 3723.0, noon), "10:57:57");
+        let short = moment(noon - 86400.0 * 3.0, noon);
+        let (_, _, before, ..) = local(noon - 86400.0 * 3.0);
+        assert!(short.starts_with(&format!("{before} ")) && short.ends_with(", 12:00"), "{short}");
+        let long_ago = moment(noon - 86400.0 * 400.0, noon);
+        assert!(long_ago.ends_with(&format!(" {}", y - 1)) || long_ago.ends_with(&format!(" {}", y - 2)), "{long_ago}, now is {y}-{mo}-{d}");
+        assert!(short.len() < 14 && long_ago.len() < 14);
+    }
+
+    #[test]
+    fn a_unit_that_both_numbers_share_stands_only_once() {
+        let split = |a: &str, b: &str| part_of(a, b);
+        assert_eq!(split("37.2 GB", "11.4 GB"), ("37.2".into(), " / 11.4 GB".into()));
+        assert_eq!(split("392 KB", "4.0 GB"), ("392 KB".into(), " / 4.0 GB".into()));
+        assert_eq!(split(NONE, "8.0 GB"), (NONE.into(), " / 8.0 GB".into()));
     }
 
     #[test]

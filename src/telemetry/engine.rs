@@ -30,6 +30,8 @@ pub struct Shared {
     gpu: Mutex<GpuFrame>,
     interval_ms: AtomicU64,
     visible: AtomicBool,
+    /// The window shows the single cores.
+    cores: AtomicBool,
     persist: AtomicBool,
     saving: Mutex<()>,
     ctx: Mutex<Option<eframe::egui::Context>>,
@@ -91,6 +93,9 @@ impl Shared {
         let set = Duration::from_millis(self.interval_ms.load(Relaxed));
         if self.visible.load(Relaxed) { set } else { set.max(HIDDEN_INTERVAL) }
     }
+    fn watches_cores(&self) -> bool {
+        self.visible.load(Relaxed) && self.cores.load(Relaxed)
+    }
 }
 
 pub fn unix_now() -> f64 {
@@ -109,6 +114,7 @@ impl Engine {
             gpu: Mutex::default(),
             interval_ms: AtomicU64::new(interval_ms),
             visible: AtomicBool::new(true),
+            cores: AtomicBool::new(false),
             persist: AtomicBool::new(persist_history),
             saving: Mutex::default(),
             ctx: Mutex::default(),
@@ -148,6 +154,13 @@ impl Engine {
 
     pub fn set_visible(&self, visible: bool) {
         if self.shared.visible.swap(visible, Relaxed) != visible && visible {
+            self.wake.try_send(()).ok();
+        }
+    }
+
+    /// Whether the window shows the single cores.
+    pub fn set_cores(&self, shown: bool) {
+        if self.shared.cores.swap(shown, Relaxed) != shown && shown {
             self.wake.try_send(()).ok();
         }
     }
@@ -228,17 +241,22 @@ fn sampler(s: &Shared, wake: &Receiver<()>) {
     collector.sample();
     // Rates need two samples; a short first interval fills the window quickly.
     let mut next = Instant::now() + Duration::from_millis(250);
+    let mut cores = false;
     loop {
         match wake.recv_timeout(next.saturating_duration_since(Instant::now())) {
             Ok(()) => {
                 // Settings changed. Re-plan, but never sample over a uselessly short interval.
-                next = next.min(Instant::now() + s.interval()).max(Instant::now() + Duration::from_millis(200));
+                // Somebody who has just opened the single cores does not want to wait for their temperatures.
+                let latest = if s.watches_cores() && !cores { Duration::ZERO } else { s.interval() };
+                next = next.min(Instant::now() + latest).max(Instant::now() + Duration::from_millis(200));
                 continue;
             }
             Err(RecvTimeoutError::Timeout) => {}
             Err(RecvTimeoutError::Disconnected) => return,
         }
         let began = Instant::now();
+        cores = s.watches_cores();
+        collector.watch_cores(cores);
         let mut snap = collector.sample();
         seq += 1;
         snap.seq = seq;

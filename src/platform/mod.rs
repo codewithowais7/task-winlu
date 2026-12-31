@@ -21,7 +21,7 @@ use windows as os;
 
 pub use os::{
     PRIORITIES, SHORTCUT, SHORTCUT_NOTE, collector, complain, control, event_loop, fetch, first_copy, gpu_probe, icon,
-    icon_key, installed, is_admin, run_elevated, set_shortcut, shortcut, system_fonts, wishes,
+    installed, is_admin, run_elevated, set_shortcut, shortcut, system_fonts, wishes,
 };
 #[cfg(target_os = "windows")]
 pub use os::{WAIT, wait_for_shortcut};
@@ -92,6 +92,9 @@ pub enum Shortcut {
 /// Periodic telemetry. Rates cover the time since the previous call.
 pub trait Collector: Send {
     fn sample(&mut self) -> Snapshot;
+    /// Whether somebody looks at the single cores now. Asking a core for its temperature wakes it
+    /// up, so this is left out as long as nobody wants to know.
+    fn watch_cores(&mut self, _on: bool) {}
 }
 
 #[derive(Clone, Debug, Default)]

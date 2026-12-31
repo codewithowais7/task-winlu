@@ -542,6 +542,7 @@ impl<'a> App<'a> {
         }
         let (closing, minimized) = ctx.input(|i| (i.viewport().close_requested(), i.viewport().minimized == Some(true)));
         st.engine.set_visible(!minimized);
+        st.engine.set_cores(st.page == Page::Performance && st.perf.cores);
         if !self.leaving && st.tray.is_some() && (closing || minimized) {
             st.exit = Exit::Tray;
             if !closing {

@@ -1,5 +1,6 @@
 //! Process control, services and startup entries.
 
+use super::icon::icon_key;
 use super::registry::Key;
 use super::{Handle, error, from_ptr, last_error, message, narrow, wide};
 use crate::platform::Control;
@@ -186,7 +187,7 @@ impl Control for WindowsControl {
         for source in [UserRun, MachineRun, MachineRun32] {
             let (root, path, _) = location(source);
             for (name, command) in Key::open(root, path).map(|k| k.strings()).unwrap_or_default() {
-                out.push(StartupItem { id: name.clone(), enabled: approved(source, &name), name, command, source });
+                out.push(StartupItem { id: name.clone(), enabled: approved(source, &name), name, icon: icon_key(&command), command, source });
             }
         }
         for source in [UserFolder, CommonFolder] {
@@ -201,6 +202,7 @@ impl Control for WindowsControl {
                 out.push(StartupItem {
                     enabled: approved(source, &file),
                     name: f.path().file_stem().unwrap_or_default().to_string_lossy().into_owned(),
+                    icon: icon_key(&f.path().to_string_lossy()),
                     command: f.path().to_string_lossy().into_owned(),
                     id: file,
                     source,
@@ -594,6 +596,7 @@ mod tests {
             id: "TaskWinluTest".into(),
             name: String::new(),
             command: String::new(),
+            icon: String::new(),
             source: StartupSource::UserRun,
             enabled: true,
         };

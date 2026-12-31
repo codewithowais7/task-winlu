@@ -14,6 +14,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: rustup toolchain install stable --profile minimal --component clippy --target ${{ matrix.target }} && rustup default stable
+      - if: runner.os == 'Linux'
+        run: scripts/licenses.py --check
       - run: cargo clippy --all-targets --target ${{ matrix.target }} -- -D warnings
       - run: cargo test --target ${{ matrix.target }}
       - run: cargo build --release --target ${{ matrix.target }}

@@ -4,6 +4,7 @@ mod export;
 mod format;
 mod icons;
 mod inspector;
+mod licences;
 mod lists;
 mod motion;
 mod performance;
@@ -60,6 +61,7 @@ enum Dialog {
     Confirm { title: String, body: String, button: String, actions: Vec<Action> },
     Admin(Vec<Action>),
     Affinity { targets: Vec<ProcRef>, cores: Option<Vec<bool>> },
+    Licences,
 }
 
 struct Toast {
@@ -398,7 +400,8 @@ impl<'a> App<'a> {
         let dim = egui::Color32::from_black_alpha((come * if p.dark { 130.0 } else { 70.0 }) as u8);
         let modal = egui::Modal::new(egui::Id::unique("dialog")).frame(egui::Frame::NONE).backdrop_color(dim);
         let r = modal.show(ui.ctx(), |ui| _ = ui.with_visual_transform(grow, |ui| frame.show(ui, |ui| {
-            ui.set_width(380.0);
+            let room = ui.ctx().content_rect().width() - 4.0 * EDGE;
+            ui.set_width(if matches!(dialog, Dialog::Licences) { licences::WIDTH.min(room) } else { 380.0 });
             let title = |ui: &mut Ui, t: &str| {
                 ui.label(RichText::new(t).font(strong(16.0)).color(p.text));
             };
@@ -442,6 +445,14 @@ impl<'a> App<'a> {
                             }
                         }
                     }
+                }
+                Dialog::Licences => {
+                    title(ui, "Licences");
+                    licences::show(ui, &p, 190.0);
+                    ui.add_space(PAD);
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        keep = !widgets::button(ui, &p, "Close").clicked();
+                    });
                 }
                 Dialog::Affinity { targets, cores } => {
                     title(ui, "CPU affinity");

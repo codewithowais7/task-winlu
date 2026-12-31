@@ -1,7 +1,7 @@
 //! Settings page.
 
 use super::theme::{ACCENTS, BODY, EDGE, PAD, Palette, strong};
-use super::{State, format as f, native_wayland, widgets};
+use super::{Dialog, State, format as f, native_wayland, widgets};
 use crate::config::Theme;
 use crate::platform;
 use eframe::egui::{self, Align, RichText, Sense, Stroke, Ui, vec2};
@@ -134,6 +134,12 @@ pub fn show(ui: &mut Ui, p: &Palette, st: &mut State) {
                     });
                     let keys = "Ctrl+F search, Del end task, Space pause, 1\u{2013}7 pages, arrows move, Enter properties, Esc back";
                     row(ui, p, "Shortcuts", keys, |_| {});
+                    let note = "MIT licence, \u{a9} 2026 Mohammad Owais. Built from the work of many others.";
+                    row(ui, p, "Free and open source", note, |ui| {
+                        if widgets::button(ui, p, "Licences").clicked() {
+                            st.dialog = Some(Dialog::Licences);
+                        }
+                    });
                 });
                 ui.add_space(EDGE);
             });

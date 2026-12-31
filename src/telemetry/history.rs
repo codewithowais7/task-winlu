@@ -121,11 +121,18 @@ impl Tier {
         }
     }
 
-    fn clear(&mut self) {
-        for i in 0..self.len() {
-            self.store.set(i, [f32::NAN; 3]);
+    /// The clock was set back to `t`. What is stored for later has a wrong time, and it
+    /// would hide the new samples.
+    fn rewind(&mut self, t: f64) {
+        let n = self.len() as u64;
+        // The bucket that ends with `t` or contains it.
+        let now = ((t / f64::from(self.res)).ceil() as u64).saturating_sub(1);
+        let Some(h) = self.head.filter(|h| *h > now) else { return };
+        for late in (now + 1).max((h + 1).saturating_sub(n))..=h {
+            self.store.set((late % n) as usize, [f32::NAN; 3]);
         }
-        self.head = None;
+        self.head = Some(now);
+        self.acc = Acc::default();
     }
 
     fn push(&mut self, t: f64, dt: f64, v: f32) {
@@ -143,7 +150,14 @@ impl Tier {
             }
             match self.head {
                 Some(h) if b < h => continue,
-                Some(h) if b == h => {}
+                Some(h) if b == h => {
+                    // After a restart, or when the clock was set back, a bucket goes on from its old value.
+                    let [min, avg, max] = self.store.get((b % n) as usize);
+                    let before = t - dt - start;
+                    if self.acc.weight == 0.0 && !avg.is_nan() && before > 0.0 {
+                        self.acc = Acc { min, max, sum: f64::from(avg) * before, weight: before };
+                    }
+                }
                 head => {
                     let from = head.map_or(b, |h| (h + 1).max((b + 1).saturating_sub(n)));
                     for gap in from..b {
@@ -191,10 +205,7 @@ impl Series {
             return;
         }
         for tier in &mut self.tiers {
-            // The clock was set back: the old future would shadow new samples.
-            if tier.head.is_some_and(|h| h as f64 * f64::from(tier.res) > t + 120.0) {
-                tier.clear();
-            }
+            tier.rewind(t);
             tier.push(t, dt.max(1e-3), v);
         }
     }
@@ -234,6 +245,7 @@ pub struct Culprits {
     pub(super) slots: Box<[Slot]>,
     pub(super) names: Vec<Str>,
     lookup: HashMap<Str, u16>,
+    newest: u32,
 }
 
 pub const CULPRIT_RES: f64 = 10.0;
@@ -252,7 +264,7 @@ pub(super) struct Slot {
 
 impl Default for Culprits {
     fn default() -> Self {
-        Self { slots: vec![Slot::default(); CULPRIT_SLOTS].into(), names: Vec::new(), lookup: HashMap::new() }
+        Self { slots: vec![Slot::default(); CULPRIT_SLOTS].into(), names: Vec::new(), lookup: HashMap::new(), newest: 0 }
     }
 }
 
@@ -285,6 +297,7 @@ impl Culprits {
 
     pub(super) fn restore(&mut self, names: Vec<Str>, slots: Box<[Slot]>) {
         self.lookup = names.iter().enumerate().map(|(i, n)| (n.clone(), i as u16 + 1)).collect();
+        self.newest = slots.iter().map(|s| s.bucket).max().unwrap_or(0);
         self.names = names;
         self.slots = slots;
     }
@@ -298,6 +311,11 @@ impl Culprits {
             s[2] += p.disk().unwrap_or(0.0);
         }
         let bucket = (t / CULPRIT_RES) as u32;
+        if bucket < self.newest {
+            // The clock was set back, so the later ones have a wrong time.
+            self.slots.iter_mut().filter(|s| s.bucket > bucket).for_each(|s| *s = Slot::default());
+        }
+        self.newest = bucket;
         let i = bucket as usize % CULPRIT_SLOTS;
         if self.slots[i].bucket != bucket {
             self.slots[i] = Slot { bucket, ..Slot::default() };
@@ -365,6 +383,11 @@ impl History {
 
     pub fn window(&self, key: &str, w: Window, now: f64) -> Vec<Point> {
         self.series.get(key).map(|s| s.window(w, now)).unwrap_or_default()
+    }
+
+    /// The time of the latest value, to the second.
+    pub fn newest(&self) -> f64 {
+        self.series.values().map(Series::newest).fold(0.0, f64::max)
     }
 
     pub fn bytes(&self) -> usize {
@@ -458,6 +481,66 @@ mod tests {
         assert!(filled(&s.window(Window::H24, T0 + 200_000.0)).iter().all(|p| p.max >= 20.0));
         s.push(T0 + 50.0, 1.0, 30.0);
         assert_eq!(filled(&s.window(Window::S60, T0 + 50.0)).len(), 1);
+    }
+
+    /// One sample per minute for a whole day, all at 10 %, ending at `T0 + DAY`.
+    fn day() -> History {
+        let mut h = History::default();
+        for i in 1..=1440 {
+            h.push("cpu", Unit::Percent, T0 + f64::from(i) * 60.0, 60.0, 10.0);
+        }
+        h
+    }
+    const DAY: f64 = 86_400.0;
+
+    #[test]
+    fn setting_the_clock_back_keeps_what_was_before() {
+        for back in [3.0, 90.0, 3600.0] {
+            let mut h = day();
+            let t = T0 + DAY - back + 0.4;
+            h.push("cpu", Unit::Percent, t, 1.0, 70.0);
+            for w in [Window::H1, Window::H6, Window::H12, Window::H24] {
+                let p = h.window("cpu", w, t);
+                // The oldest points were pushed out before the clock went back.
+                let lost = (back / w.resolution()).ceil() as usize + 1;
+                assert!(filled(&p).len() >= w.points() - lost.min(w.points() - 1), "{} s back, {}: {}", back, w.label(), filled(&p).len());
+                assert_eq!(p[p.len() - 1].max, 70.0, "{} s back, {}", back, w.label());
+            }
+        }
+    }
+
+    #[test]
+    fn setting_the_clock_back_hides_the_wrong_future() {
+        let mut h = day();
+        let t = T0 + DAY - 3600.0 + 0.4;
+        h.push("cpu", Unit::Percent, t, 1.0, 70.0);
+        // Almost an hour later the clock reaches the old values again. They are not from then.
+        let p = h.window("cpu", Window::H1, T0 + DAY - 30.0);
+        assert_eq!(filled(&p).len(), 1, "{:?}", filled(&p));
+    }
+
+    #[test]
+    fn a_small_step_back_keeps_the_spike_of_these_two_minutes() {
+        let mut h = History::default();
+        for i in 1..=119 {
+            h.push("cpu", Unit::Percent, T0 + f64::from(i), 1.0, if i == 60 { 100.0 } else { 2.0 });
+        }
+        h.push("cpu", Unit::Percent, T0 + 121.0, 1.0, 2.0);
+        h.push("cpu", Unit::Percent, T0 + 118.0, 1.0, 2.0);
+        let p = h.window("cpu", Window::H24, T0 + 118.0);
+        assert_eq!(p[p.len() - 1].max, 100.0);
+        assert!(p[p.len() - 1].avg < 5.0, "{}", p[p.len() - 1].avg);
+    }
+
+    #[test]
+    fn culprits_forget_the_wrong_future_too() {
+        let mut c = Culprits::default();
+        c.record(T0 + 1000.0, &[proc("before", 50.0)]);
+        c.record(T0 + 5000.0, &[proc("wrong time", 90.0)]);
+        c.record(T0 + 2000.0, &[proc("after", 20.0)]);
+        c.record(T0 + 5000.0, &[proc("later", 30.0)]);
+        let who = |t: f64| c.during(Metric::Cpu, T0 + t, 1.0).iter().map(|x| x.0.to_string()).collect::<Vec<_>>();
+        assert_eq!([who(1000.0), who(2000.0), who(5000.0)], [["before"], ["after"], ["later"]]);
     }
 
     fn proc(name: &str, cpu: f32) -> Proc {

@@ -10,6 +10,7 @@ use super::model::*;
 use super::persist;
 use crate::platform::{self, Control, GpuFrame};
 use crossbeam_channel::{Receiver, RecvTimeoutError, Sender, bounded, unbounded};
+use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, RwLock};
 use std::time::{Duration, Instant};
@@ -206,7 +207,10 @@ fn worker(s: &Shared, c: &dyn Control, jobs: &Receiver<Job>, tx: &Sender<Event>)
 fn sampler(s: &Shared, wake: &Receiver<()>) {
     let mut collector = platform::collector();
     let mut seq = 0;
+    let mut clock = None;
     let mut last_save = Instant::now();
+    // Until the first save, the file has the history from before the start.
+    let mut older = persist::path();
     collector.sample();
     // Rates need two samples; a short first interval fills the window quickly.
     let mut next = Instant::now() + Duration::from_millis(250);
@@ -233,7 +237,8 @@ fn sampler(s: &Shared, wake: &Receiver<()>) {
                 }
             }
         }
-        record(&mut s.history.write().unwrap_or_else(PoisonError::into_inner), &snap);
+        let file = older.as_deref().filter(|_| s.persist.load(Relaxed));
+        remember(&mut s.history.write().unwrap_or_else(PoisonError::into_inner), &snap, &mut clock, file);
         *s.snap.write().unwrap_or_else(PoisonError::into_inner) = Arc::new(snap);
         if s.visible.load(Relaxed) {
             s.repaint();
@@ -242,10 +247,34 @@ fn sampler(s: &Shared, wake: &Receiver<()>) {
             last_save = Instant::now();
             if s.persist.load(Relaxed) {
                 save(s);
+                older = None;
             }
         }
         next = (next + s.interval()).max(began + Duration::from_millis(100));
     }
+}
+
+/// What the clock said in this session.
+struct Clock {
+    first: f64,
+    latest: f64,
+    /// The history went on after the first sample, so the clock is or was wrong.
+    behind: bool,
+}
+
+/// Adds a sample to the history. `file` has what was recorded before this session.
+fn remember(h: &mut History, snap: &Snapshot, clock: &mut Option<Clock>, file: Option<&Path>) {
+    let t = snap.time;
+    // On a computer that also runs Windows, Linux starts with a clock that is hours ahead or behind
+    // until the network tells it the time. Old values were dropped then, but the file has them.
+    if clock.as_ref().is_some_and(|c| t < c.first || c.behind && t - c.latest > snap.dt + 60.0) {
+        if let Some(old) = file.and_then(persist::load) {
+            *h = old;
+        }
+        *clock = None;
+    }
+    clock.get_or_insert_with(|| Clock { first: t, latest: t, behind: h.newest() > t }).latest = t;
+    record(h, snap);
 }
 
 fn record(h: &mut History, s: &Snapshot) {
@@ -285,4 +314,53 @@ fn record(h: &mut History, s: &Snapshot) {
         }
     }
     h.culprits.record(t, &s.procs);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::history::Window;
+    use super::*;
+
+    /// Windows keeps the clock of a computer in local time. Until Linux hears the right time from
+    /// the network, it is hours ahead or behind, and Taskdeck may already be running.
+    #[test]
+    fn a_wrong_clock_at_the_start_costs_no_history() {
+        let now = 1_800_000_000.0;
+        let sample = |time: f64| Snapshot { time, dt: 1.0, ..Snapshot::default() };
+        let mut before = History::default();
+        for i in (0..1440).rev() {
+            before.push("cpu", Unit::Percent, now - f64::from(i) * 60.0, 60.0, 10.0);
+        }
+        for (name, wrong) in [("ahead", 5.5 * 3600.0), ("behind", -5.0 * 3600.0)] {
+            let file = std::env::temp_dir().join(format!("taskdeck-{name}-{}.bin", std::process::id()));
+            persist::write_atomic(&file, &persist::encode(&before)).unwrap();
+            let mut h = persist::load(&file).unwrap();
+            let mut clock = None;
+            for i in 1..=30 {
+                let right = now + f64::from(i) + 0.3;
+                remember(&mut h, &sample(if i <= 18 { right + wrong } else { right }), &mut clock, Some(&file));
+            }
+            std::fs::remove_file(&file).unwrap();
+            for w in [Window::H1, Window::H6, Window::H12, Window::H24] {
+                let count = |h: &History| h.window("cpu", w, now + 30.0).iter().filter(|p| !p.avg.is_nan()).count();
+                assert!(count(&h) >= count(&before), "{name}, {}: {} of {}", w.label(), count(&h), count(&before));
+            }
+        }
+    }
+
+    #[test]
+    fn a_clock_set_back_while_running_keeps_this_session() {
+        let now = 1_800_000_000.0;
+        let sample = |time: f64| Snapshot { time, dt: 1.0, ..Snapshot::default() };
+        let file = std::env::temp_dir().join(format!("taskdeck-session-{}.bin", std::process::id()));
+        persist::write_atomic(&file, &persist::encode(&History::default())).unwrap();
+        let (mut h, mut clock) = (History::default(), None);
+        for i in 0..300 {
+            remember(&mut h, &sample(now + f64::from(i) + 0.3), &mut clock, Some(&file));
+        }
+        remember(&mut h, &sample(now + 280.3), &mut clock, Some(&file));
+        std::fs::remove_file(&file).unwrap();
+        let seen = h.window("cpu", Window::M5, now + 280.3).iter().filter(|p| !p.avg.is_nan()).count();
+        assert!(seen >= 280, "{seen} of 280 seconds are left");
+    }
 }

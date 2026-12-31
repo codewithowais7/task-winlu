@@ -18,24 +18,20 @@ pub fn first_copy() -> Option<Bell> {
 fn open(dir: &Path, name: &str) -> Option<Bell> {
     let socket = dir.join(format!("{name}.sock"));
     let Ok(lock) = File::create(dir.join(format!("{name}.lock"))) else { return Some(Bell(None)) };
-    match lock.try_lock() {
-        Ok(()) => {
-            // After a crash, the socket of the last one is still there.
-            std::fs::remove_file(&socket).ok();
-            Some(Bell(UnixListener::bind(&socket).ok().map(|bell| (lock, bell))))
-        }
-        Err(TryLockError::WouldBlock) => {
-            for _ in 0..40 {
-                if UnixStream::connect(&socket).is_ok() {
-                    return None;
-                }
-                // The first one has only just started.
-                std::thread::sleep(Duration::from_millis(50));
+    for _ in 0..40 {
+        match lock.try_lock() {
+            Ok(()) => {
+                // After a crash, the socket of the last one is still there.
+                std::fs::remove_file(&socket).ok();
+                return Some(Bell(UnixListener::bind(&socket).ok().map(|bell| (lock, bell))));
             }
-            Some(Bell(None))
+            Err(TryLockError::WouldBlock) if UnixStream::connect(&socket).is_ok() => return None,
+            // The first one has only just started, or it is just ending.
+            Err(TryLockError::WouldBlock) => std::thread::sleep(Duration::from_millis(50)),
+            Err(TryLockError::Error(_)) => break,
         }
-        Err(TryLockError::Error(_)) => Some(Bell(None)),
     }
+    Some(Bell(None))
 }
 
 impl Bell {
@@ -92,6 +88,22 @@ mod tests {
         open(&dir, "a").unwrap().listen(move || tx.send(()).unwrap());
         assert!(open(&dir, "a").is_none());
         calls.recv_timeout(Duration::from_secs(5)).unwrap();
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_start_takes_over_when_the_lock_becomes_free_while_it_waits() {
+        let dir = folder("late");
+        // Held for a moment by somebody who never answers, such as a program that is just ending.
+        let held = File::create(dir.join("a.lock")).unwrap();
+        held.lock().unwrap();
+        let ends = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(200));
+            drop(held);
+        });
+        let bell = open(&dir, "a").expect("nobody was there to call");
+        ends.join().unwrap();
+        assert!(bell.0.is_some(), "it opened, but the next start would open another one");
         std::fs::remove_dir_all(dir).unwrap();
     }
 

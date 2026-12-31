@@ -18,7 +18,7 @@ mod windows;
 #[cfg(target_os = "windows")]
 use windows as os;
 
-pub use os::{PRIORITIES, collector, control, gpu_probe, icon, icon_key, is_admin, run_elevated, system_fonts};
+pub use os::{PRIORITIES, collector, control, gpu_probe, icon, icon_key, is_admin, run_elevated, system_fonts, wishes};
 pub use picture::Picture;
 
 /// Gives the title bar the look of the app: its colours on Windows, dark or light elsewhere.
@@ -37,20 +37,13 @@ pub fn title_bar(ctx: &egui::Context, window: &eframe::Frame, dark: bool, [back,
     }
 }
 
-/// Whether the desktop asks for dark windows. `None` where egui finds out by itself.
-pub fn prefers_dark() -> Option<bool> {
-    #[cfg(target_os = "linux")]
-    return os::prefers_dark();
-    #[cfg(not(target_os = "linux"))]
-    None
-}
-
-/// Whether the user switched off animations for the whole system.
-pub fn calm() -> bool {
-    #[cfg(target_os = "windows")]
-    return os::calm();
-    #[cfg(not(target_os = "windows"))]
-    false
+/// What the user set for all programs. `None` where the system does not say.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Wishes {
+    /// Dark windows. On Windows egui finds out by itself.
+    pub dark: Option<bool>,
+    /// Less motion.
+    pub calm: Option<bool>,
 }
 
 /// Periodic telemetry. Rates cover the time since the previous call.

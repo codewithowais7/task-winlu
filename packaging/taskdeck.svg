@@ -1,1 +1,7 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><defs><linearGradient id="g" x2="0" y2="1"><stop stop-color="#6B5BF5"/><stop offset="1" stop-color="#3A2CC4"/></linearGradient></defs><rect x="3" y="3" width="58" height="58" rx="15" fill="url(#g)"/><rect x="14" y="13" width="36" height="8" rx="4" fill="#fff" fill-opacity=".235"/><rect x="14" y="13" width="33.1" height="8" rx="4" fill="#FFFFFF"/><rect x="14" y="28" width="36" height="8" rx="4" fill="#fff" fill-opacity=".235"/><rect x="14" y="28" width="21.6" height="8" rx="4" fill="#7DF0C4"/><rect x="14" y="43" width="36" height="8" rx="4" fill="#fff" fill-opacity=".235"/><rect x="14" y="43" width="12.2" height="8" rx="4" fill="#FFC85C"/></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
+  <title>Taskdeck</title>
+  <rect x="14" y="14.0" width="228.0" height="48.6" fill="#df5020"/>
+  <rect x="14" y="73.8" width="159.6" height="48.6" fill="#ef8a2a"/>
+  <rect x="14" y="133.6" width="100.3" height="48.6" fill="#f3b23d"/>
+  <rect x="14" y="193.4" width="59.3" height="48.6" fill="#f5cc67"/>
+</svg>

@@ -33,15 +33,15 @@ jobs:
           name: notes
       - uses: actions/download-artifact@v8
         with:
-          name: taskdeck-deb
+          name: taskwinlu-deb
           path: files
       - uses: actions/download-artifact@v8
         with:
-          name: taskdeck-x86_64-pc-windows-msvc
+          name: taskwinlu-x86_64-pc-windows-msvc
           path: files
       - run: |
           version="${GITHUB_REF_NAME#v}"
           cd files
-          mv taskdeck.exe "taskdeck_${version}_windows.exe"
+          mv taskwinlu.exe "taskwinlu_${version}_windows.exe"
           sha256sum -- * > SHA256SUMS.txt
-          gh release create "$GITHUB_REF_NAME" * --draft --verify-tag --title "Taskdeck $version" --notes-file ../notes.md
+          gh release create "$GITHUB_REF_NAME" * --draft --verify-tag --title "Task Winlu $version" --notes-file ../notes.md

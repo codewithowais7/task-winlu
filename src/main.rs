@@ -12,11 +12,11 @@ use telemetry::engine::Engine;
 use tray::Call;
 use ui::{App, Exit, State};
 
-const HELP: &str = "Taskdeck: a lightweight task manager
+const HELP: &str = "Task Winlu: a lightweight task manager
 
-  taskdeck              open the window
-  taskdeck --snapshot   print one measurement as JSON and exit
-  taskdeck --version    print the version";
+  taskwinlu              open the window
+  taskwinlu --snapshot   print one measurement as JSON and exit
+  taskwinlu --version    print the version";
 
 fn main() -> eframe::Result {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -28,7 +28,7 @@ fn main() -> eframe::Result {
             Ok(())
         }
         ["--version"] => {
-            println!("taskdeck {}", env!("CARGO_PKG_VERSION"));
+            println!("taskwinlu {}", env!("CARGO_PKG_VERSION"));
             Ok(())
         }
         _ => {
@@ -53,7 +53,7 @@ fn snapshot() {
 }
 
 fn icon() -> egui::IconData {
-    eframe::icon_data::from_png_bytes(include_bytes!("../packaging/taskdeck.png")).unwrap_or_default()
+    eframe::icon_data::from_png_bytes(include_bytes!("../packaging/taskwinlu.png")).unwrap_or_default()
 }
 
 /// Without this, a crash on Windows would close the window without a word.
@@ -63,7 +63,7 @@ fn show_crashes() {
         print(crash);
         if cfg!(windows) {
             let page = concat!(env!("CARGO_PKG_REPOSITORY"), "/issues");
-            platform::complain(&format!("Taskdeck has stopped because of an error in the program.\n\n{crash}\n\nPlease report it at {page}"));
+            platform::complain(&format!("Task Winlu has stopped because of an error in the program.\n\n{crash}\n\nPlease report it at {page}"));
         }
     }));
 }
@@ -89,8 +89,8 @@ fn window() -> eframe::Result {
         // the only kind of hiding that Wayland supports.
         let options = eframe::NativeOptions {
             viewport: egui::ViewportBuilder::default()
-                .with_app_id("taskdeck")
-                .with_title("Taskdeck")
+                .with_app_id("taskwinlu")
+                .with_title("Task Winlu")
                 .with_inner_size([1180.0, 760.0])
                 .with_min_inner_size([760.0, 480.0])
                 .with_icon(icon()),
@@ -98,14 +98,14 @@ fn window() -> eframe::Result {
             event_loop_builder: platform::event_loop(),
             ..Default::default()
         };
-        let result = eframe::run_native("Taskdeck", options, Box::new(|cc| Ok(Box::new(App::new(cc, &mut st)))));
+        let result = eframe::run_native("Task Winlu", options, Box::new(|cc| Ok(Box::new(App::new(cc, &mut st)))));
         st.engine.attach(None);
         if let Err(e) = result {
             platform::finish();
             let hint = match e {
                 // There is no screen, or it is gone.
                 eframe::Error::WinitEventLoop(_) => "",
-                _ => " Taskdeck needs OpenGL 2.0 or newer, and a newer graphics driver often brings it.",
+                _ => " Task Winlu needs OpenGL 2.0 or newer, and a newer graphics driver often brings it.",
             };
             platform::complain(&format!("Cannot open a window.{hint}\n\n{e}"));
             return Err(e);

@@ -92,7 +92,7 @@ pub fn show(ui: &mut Ui, p: &Palette, st: &mut State) {
                 group(ui, p, "Behaviour", |ui| {
                     let blocked = native_wayland();
                     let note = if blocked {
-                        "Wayland does not let programs do this. Use the title bar menu, or start Taskdeck with WAYLAND_DISPLAY= to use X11."
+                        "Wayland does not let programs do this. Use the title bar menu, or start Task Winlu with WAYLAND_DISPLAY= to use X11."
                     } else {
                         ""
                     };
@@ -129,7 +129,7 @@ pub fn show(ui: &mut Ui, p: &Palette, st: &mut State) {
                 });
 
                 group(ui, p, "About", |ui| {
-                    row(ui, p, concat!("Taskdeck ", env!("CARGO_PKG_VERSION")), &st.snap.os, |ui| {
+                    row(ui, p, concat!("Task Winlu ", env!("CARGO_PKG_VERSION")), &st.snap.os, |ui| {
                         ui.label(RichText::new(if platform::is_admin() { "Administrator" } else { "Standard rights" }).color(p.muted));
                     });
                     let keys = "Ctrl+F search, Del end task, Space pause, 1\u{2013}7 pages, arrows move, Enter properties, Esc back";

@@ -1,14 +1,14 @@
-//! One Taskdeck per session. The first one creates a named event, and a later start sets it.
+//! One Task Winlu per session. The first one creates a named event, and a later start sets it.
 
 use super::*;
 
-/// Rings when Taskdeck is started again. Empty if Windows refuses the event.
+/// Rings when Task Winlu is started again. Empty if Windows refuses the event.
 pub struct Bell(Option<Handle>);
 
-/// `None` when Taskdeck is already open. That one has been called and shows its window.
+/// `None` when Task Winlu is already open. That one has been called and shows its window.
 pub fn first_copy() -> Option<Bell> {
     // A normal program cannot call one that runs as administrator, so each has its own.
-    open(if is_admin() { r"Local\Taskdeck administrator" } else { r"Local\Taskdeck" })
+    open(if is_admin() { r"Local\Task Winlu administrator" } else { r"Local\Task Winlu" })
 }
 
 fn open(name: &str) -> Option<Bell> {
@@ -31,7 +31,7 @@ fn open(name: &str) -> Option<Bell> {
 }
 
 impl Bell {
-    /// Runs `answer` each time Taskdeck is started again.
+    /// Runs `answer` each time Task Winlu is started again.
     pub fn listen(self, answer: impl Fn() + Send + 'static) {
         let Some(event) = self.0 else { return };
         std::thread::spawn(move || {
@@ -53,7 +53,7 @@ mod tests {
 
     #[test]
     fn a_second_start_calls_the_first_one() {
-        let name = |n: u32| format!(r"Local\Taskdeck test {} {n}", std::process::id());
+        let name = |n: u32| format!(r"Local\Task Winlu test {} {n}", std::process::id());
         // One that ended without a word is no obstacle.
         drop(open(&name(1)));
         let (tx, calls) = channel();

@@ -44,7 +44,7 @@ fn load(s: &Shared) -> (f32, f32) {
 }
 
 fn tooltip((cpu, mem): (f32, f32)) -> String {
-    format!("Taskdeck: CPU {cpu:.0}%, memory {mem:.0}%")
+    format!("Task Winlu: CPU {cpu:.0}%, memory {mem:.0}%")
 }
 
 /// Two vertical bars as `[a, r, g, b]` pixels, top row first.
@@ -95,7 +95,7 @@ mod os {
 
     impl ksni::Tray for Item {
         fn id(&self) -> String {
-            "taskdeck".into()
+            "taskwinlu".into()
         }
         fn title(&self) -> String {
             tooltip(self.load)
@@ -116,7 +116,7 @@ mod os {
                 StandardItem { label: tooltip(self.load), enabled: false, ..Default::default() }.into(),
                 ksni::MenuItem::Separator,
                 StandardItem {
-                    label: "Open Taskdeck".into(),
+                    label: "Open Task Winlu".into(),
                     activate: Box::new(|t: &mut Self, _| t.send(Call::Show)),
                     ..Default::default()
                 }
@@ -203,7 +203,7 @@ mod os {
     }
 
     fn run(shared: Arc<Shared>, tx: Sender<Call>, ready: &Sender<Option<isize>>) {
-        let class = wide("TaskdeckTray");
+        let class = wide("TaskWinluTray");
         // SAFETY: the window lives on this thread, and `state` is freed only after its
         // message loop has ended.
         unsafe {
@@ -290,7 +290,7 @@ mod os {
                 CALLBACK if lp as u32 == WM_LBUTTONUP => send(Call::Show),
                 CALLBACK if lp as u32 == WM_RBUTTONUP => {
                     let menu = CreatePopupMenu();
-                    AppendMenuW(menu, MF_STRING, OPEN, wide("Open Taskdeck").as_ptr());
+                    AppendMenuW(menu, MF_STRING, OPEN, wide("Open Task Winlu").as_ptr());
                     AppendMenuW(menu, MF_STRING, QUIT, wide("Quit").as_ptr());
                     let mut at = POINT::default();
                     GetCursorPos(&raw mut at);

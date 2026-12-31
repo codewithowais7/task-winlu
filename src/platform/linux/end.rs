@@ -59,7 +59,7 @@ mod tests {
     use std::os::unix::process::ExitStatusExt;
     use std::process::{Child, Command, Stdio};
 
-    const FILE: &str = "TASKDECK_TEST_END";
+    const FILE: &str = "TASKWINLU_TEST_END";
 
     /// Runs only the test below, in a process of its own that may be stopped.
     fn child(file: &std::path::Path, before: &str) -> Child {
@@ -83,14 +83,14 @@ mod tests {
         if let Some(file) = std::env::var_os(FILE) {
             on_end(move || std::fs::write(file, "saved").unwrap());
             println!("ready");
-            if std::env::var_os("TASKDECK_TEST_EXIT").is_some() {
+            if std::env::var_os("TASKWINLU_TEST_EXIT").is_some() {
                 // SAFETY: the process has nothing left to do.
                 unsafe { libc::exit(3) };
             }
             std::thread::sleep(std::time::Duration::from_secs(20));
             return;
         }
-        let file = std::env::temp_dir().join(format!("taskdeck-end-{}", std::process::id()));
+        let file = std::env::temp_dir().join(format!("taskwinlu-end-{}", std::process::id()));
         for signal in [libc::SIGTERM, libc::SIGINT, libc::SIGHUP] {
             let mut c = child(&file, "");
             send(&c, signal);
@@ -99,7 +99,7 @@ mod tests {
             std::fs::remove_file(&file).unwrap();
         }
         // Xlib does this when the screen is gone.
-        let mut c = child(&file, "TASKDECK_TEST_EXIT=1 ");
+        let mut c = child(&file, "TASKWINLU_TEST_EXIT=1 ");
         assert_eq!(c.wait().unwrap().code(), Some(3));
         assert_eq!(std::fs::read_to_string(&file).unwrap_or_default(), "saved", "exit");
         std::fs::remove_file(&file).unwrap();

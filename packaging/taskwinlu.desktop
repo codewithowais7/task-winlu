@@ -1,11 +1,11 @@
 [Desktop Entry]
 Type=Application
-Name=Taskdeck
+Name=Task Winlu
 GenericName=Task Manager
 Comment=See what is using your computer, now and over the last 24 hours
-Exec=taskdeck
-Icon=taskdeck
+Exec=taskwinlu
+Icon=taskwinlu
 Terminal=false
 Categories=System;Monitor;
 Keywords=task;manager;process;cpu;memory;monitor;
-StartupWMClass=taskdeck
+StartupWMClass=taskwinlu

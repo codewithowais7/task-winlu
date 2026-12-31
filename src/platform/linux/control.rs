@@ -544,7 +544,7 @@ mod tests {
 
     #[test]
     fn system_autostart_is_overridden_not_edited() {
-        let base = std::env::temp_dir().join(format!("taskdeck-test-{}", std::process::id()));
+        let base = std::env::temp_dir().join(format!("taskwinlu-test-{}", std::process::id()));
         let (sys, user) = (base.join("sys"), base.join("user"));
         std::fs::create_dir_all(&sys).unwrap();
         let text = "[Desktop Entry]\nName=Agent\nExec=agent\n[Desktop Action a]\nName=x\n";

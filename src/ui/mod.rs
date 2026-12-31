@@ -78,7 +78,7 @@ pub struct State {
     pub engine: Engine,
     pub cfg: Config,
     pub tray: Option<Tray>,
-    /// From the tray, and from Taskdeck being started again.
+    /// From the tray, and from Task Winlu being started again.
     pub calls: Receiver<Call>,
     call: Sender<Call>,
     pub exit: Exit,

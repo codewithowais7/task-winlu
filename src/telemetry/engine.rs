@@ -79,7 +79,7 @@ impl Shared {
         let _one_at_a_time = lock(&self.saving);
         let bytes = persist::encode(&self.history.read().unwrap_or_else(PoisonError::into_inner));
         if let Err(e) = persist::write_atomic(&path, &bytes) {
-            eprintln!("taskdeck: cannot save history: {e}");
+            eprintln!("taskwinlu: cannot save history: {e}");
         }
     }
     fn interval(&self) -> Duration {
@@ -178,7 +178,7 @@ impl Engine {
 
 fn spawn(name: &str, f: impl FnOnce() + Send + 'static) {
     if let Err(e) = std::thread::Builder::new().name(name.into()).stack_size(512 * 1024).spawn(f) {
-        eprintln!("taskdeck: cannot start {name} thread: {e}");
+        eprintln!("taskwinlu: cannot start {name} thread: {e}");
     }
 }
 
@@ -320,7 +320,7 @@ mod tests {
     use super::*;
 
     /// Windows keeps the clock of a computer in local time. Until Linux hears the right time from
-    /// the network, it is hours ahead or behind, and Taskdeck may already be running.
+    /// the network, it is hours ahead or behind, and Task Winlu may already be running.
     #[test]
     fn a_wrong_clock_at_the_start_costs_no_history() {
         let now = 1_800_000_000.0;
@@ -330,7 +330,7 @@ mod tests {
             before.push("cpu", Unit::Percent, now - f64::from(i) * 60.0, 60.0, 10.0);
         }
         for (name, wrong) in [("ahead", 5.5 * 3600.0), ("behind", -5.0 * 3600.0)] {
-            let file = std::env::temp_dir().join(format!("taskdeck-{name}-{}.bin", std::process::id()));
+            let file = std::env::temp_dir().join(format!("taskwinlu-{name}-{}.bin", std::process::id()));
             persist::write_atomic(&file, &persist::encode(&before)).unwrap();
             let mut h = persist::load(&file).unwrap();
             let mut clock = None;
@@ -350,7 +350,7 @@ mod tests {
     fn a_clock_set_back_while_running_keeps_this_session() {
         let now = 1_800_000_000.0;
         let sample = |time: f64| Snapshot { time, dt: 1.0, ..Snapshot::default() };
-        let file = std::env::temp_dir().join(format!("taskdeck-session-{}.bin", std::process::id()));
+        let file = std::env::temp_dir().join(format!("taskwinlu-session-{}.bin", std::process::id()));
         persist::write_atomic(&file, &persist::encode(&History::default())).unwrap();
         let (mut h, mut clock) = (History::default(), None);
         for i in 0..300 {

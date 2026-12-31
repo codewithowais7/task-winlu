@@ -200,7 +200,7 @@ pub struct Gpu {
     pub fan: Option<f32>,
     pub core_mhz: Option<u32>,
     pub mem_mhz: Option<u32>,
-    /// Powered down by the OS. Taskdeck leaves it that way.
+    /// Powered down by the OS. Task Winlu leaves it that way.
     pub asleep: bool,
 }
 

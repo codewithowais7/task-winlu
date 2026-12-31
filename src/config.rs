@@ -58,7 +58,7 @@ impl Default for Config {
 }
 
 fn path() -> Option<PathBuf> {
-    Some(directories::ProjectDirs::from("", "", "Taskdeck")?.config_dir().join("config.json"))
+    Some(directories::ProjectDirs::from("", "", "Task Winlu")?.config_dir().join("config.json"))
 }
 
 impl Config {
@@ -76,7 +76,7 @@ impl Config {
     pub fn save(&self) {
         let (Some(p), Ok(json)) = (path(), serde_json::to_vec_pretty(self)) else { return };
         if let Err(e) = write_atomic(&p, &json) {
-            eprintln!("taskdeck: cannot save settings: {e}");
+            eprintln!("taskwinlu: cannot save settings: {e}");
         }
     }
 }

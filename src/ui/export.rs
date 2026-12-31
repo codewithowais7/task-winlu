@@ -20,7 +20,7 @@ fn save(stem: &str, ext: &str, text: &str) -> io::Result<PathBuf> {
     let dirs = directories::UserDirs::new().ok_or_else(|| io::Error::other("no home directory"))?;
     let dir = dirs.download_dir().unwrap_or(dirs.home_dir());
     let stem: String = stem.chars().map(|c| if c.is_alphanumeric() || c == '-' { c } else { '_' }).collect();
-    let path = dir.join(format!("taskdeck-{stem}-{}.{ext}", f::stamp(unix_now()).replace([' ', ':'], "-")));
+    let path = dir.join(format!("taskwinlu-{stem}-{}.{ext}", f::stamp(unix_now()).replace([' ', ':'], "-")));
     std::fs::write(&path, text)?;
     Ok(path)
 }

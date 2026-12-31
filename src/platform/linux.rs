@@ -76,7 +76,7 @@ pub fn run_elevated(action: &Action) -> Result<String, ActionError> {
 
 /// For when there is no window. The terminal shows it, or the log of the session keeps it.
 pub fn complain(text: &str) {
-    eprintln!("taskdeck: {text}");
+    eprintln!("taskwinlu: {text}");
 }
 
 /// The one of winit does all that it has to, here.
@@ -176,10 +176,10 @@ mod tests {
 
     #[test]
     fn an_update_keeps_the_place_of_the_program() {
-        assert_eq!(own_file("/usr/bin/taskdeck (deleted)".into()), Path::new("/usr/bin/taskdeck"));
-        assert_eq!(own_file("/usr/bin/taskdeck".into()), Path::new("/usr/bin/taskdeck"));
+        assert_eq!(own_file("/usr/bin/taskwinlu (deleted)".into()), Path::new("/usr/bin/taskwinlu"));
+        assert_eq!(own_file("/usr/bin/taskwinlu".into()), Path::new("/usr/bin/taskwinlu"));
         // Someone may really call it that.
-        let odd = std::env::temp_dir().join(format!("taskdeck-{} (deleted)", std::process::id()));
+        let odd = std::env::temp_dir().join(format!("taskwinlu-{} (deleted)", std::process::id()));
         std::fs::write(&odd, "").unwrap();
         let found = own_file(odd.clone());
         std::fs::remove_file(&odd).unwrap();

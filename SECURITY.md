@@ -10,4 +10,4 @@ Include the version, the operating system, the steps, and what an attacker could
 
 ## What matters most here
 
-Taskdeck can end processes and control services, and it can ask for administrator rights for a single action. Ways to misuse that step (`taskdeck --helper`) are especially important to report.
+Task Winlu can end processes and control services, and it can ask for administrator rights for a single action. Ways to misuse that step (`taskwinlu --helper`) are especially important to report.

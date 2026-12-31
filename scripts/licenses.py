@@ -144,7 +144,7 @@ def main():
         sys.exit("\n".join(faults))
 
     out = [
-        "Taskdeck is built from the work of many people. These are the licences of what is part of it.",
+        "Task Winlu is built from the work of many people. These are the licences of what is part of it.",
         "",
         "The source code of a library is at https://crates.io/crates/NAME/VERSION, the one of Rust at",
         "https://github.com/rust-lang/rust, and the one of Inter at https://github.com/rsms/inter.",

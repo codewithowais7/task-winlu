@@ -20,8 +20,8 @@ fi
 cat <<EOF
 ## Install
 
-- **Windows 11:** download \`taskdeck_${version}_windows.exe\` and open it. There is nothing to install. The file is not signed, so Windows may warn at first: choose **More info**, then **Run anyway**.
-- **Ubuntu 22.04 or newer:** download \`taskdeck_${version}_amd64.deb\`, open a terminal in that folder and run \`sudo apt install ./taskdeck_${version}_amd64.deb\`.
+- **Windows 11:** download \`taskwinlu_${version}_windows.exe\` and open it. There is nothing to install. The file is not signed, so Windows may warn at first: choose **More info**, then **Run anyway**.
+- **Ubuntu 22.04 or newer:** download \`taskwinlu_${version}_amd64.deb\`, open a terminal in that folder and run \`sudo apt install ./taskwinlu_${version}_amd64.deb\`.
 
 Both are for computers with a 64-bit Intel or AMD processor. \`SHA256SUMS.txt\` has the checksums.
 

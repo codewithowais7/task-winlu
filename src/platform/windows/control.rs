@@ -125,7 +125,7 @@ impl Control for WindowsControl {
                     }
                 }
             }
-            Err(_) => d.env_note = Some("Run Taskdeck as administrator to read this process.".into()),
+            Err(_) => d.env_note = Some("Run Task Winlu as administrator to read this process.".into()),
         }
         Ok(d)
     }
@@ -588,7 +588,7 @@ mod tests {
     #[test]
     fn startup_switch_round_trips() {
         let item = StartupItem {
-            id: "TaskdeckTest".into(),
+            id: "TaskWinluTest".into(),
             name: String::new(),
             command: String::new(),
             source: StartupSource::UserRun,

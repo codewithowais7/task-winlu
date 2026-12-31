@@ -28,8 +28,8 @@ On both systems:
 - [ ] **Startup** and **Services:** switch something harmless off and on again.
 - [ ] **Settings:** the light theme, a size of 150%, and the licences.
 - [ ] Turn on the tray and close the window. The icon brings it back.
-- [ ] Open Taskdeck a second time, with the window open and with the window hidden. The same window is shown, and there is still one icon. On GNOME, a notice may say first that Taskdeck is ready.
+- [ ] Open Task Winlu a second time, with the window open and with the window hidden. The same window is shown, and there is still one icon. On GNOME, a notice may say first that Task Winlu is ready.
 - [ ] Sign out and in again. The charts still show the time before.
 - [ ] Turn off animations in the settings of the system. Nothing slides any more.
 
-On Ubuntu also: install the package, open Taskdeck from the app menu, and remove the package again.
+On Ubuntu also: install the package, open Task Winlu from the app menu, and remove the package again.

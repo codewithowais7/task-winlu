@@ -190,6 +190,10 @@ impl State {
                 self.offer(format!("Open Task Winlu from anywhere with {SHORTCUT}?"), "Turn on", Action::SetShortcut(true));
             }
         }
+        if now == Shortcut::On {
+            // Somebody was faster in the settings.
+            self.toasts.retain(|t| !matches!(t.offer, Some((_, Action::SetShortcut(true)))));
+        }
         self.shortcut = Some(now);
     }
 
@@ -494,7 +498,9 @@ impl<'a> App<'a> {
                             {
                                 wanted = Some(action.clone());
                             }
-                            if t.until.is_none() && widgets::icon_button(ui, &p, Icon::Close, "Close").clicked() {
+                            let close = t.until.is_none() && widgets::icon_button(ui, &p, Icon::Close, "Close").clicked();
+                            // An offer that was accepted has done its work.
+                            if close || wanted.is_some() && wanted.as_ref() == t.offer.as_ref().map(|o| &o.1) {
                                 t.until = Some(now + Duration::from_secs_f32(OUT));
                                 ctx.request_repaint();
                             }

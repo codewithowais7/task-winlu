@@ -39,10 +39,19 @@ pub fn is_admin() -> bool {
     unsafe { libc::geteuid() == 0 }
 }
 
+/// Where the program is. Once an update has put a new file there, Linux adds " (deleted)" to the
+/// name of the one that still runs.
+fn own_file(exe: PathBuf) -> PathBuf {
+    match exe.to_str().and_then(|p| p.strip_suffix(" (deleted)")) {
+        Some(p) if !exe.exists() => p.into(),
+        _ => exe,
+    }
+}
+
 /// Runs one action as root through polkit, which shows the desktop's password prompt.
 pub fn run_elevated(action: &Action) -> Result<String, ActionError> {
     let other = |e: std::io::Error| ActionError::Other(e.to_string());
-    let exe = std::env::current_exe().map_err(other)?;
+    let exe = own_file(std::env::current_exe().map_err(other)?);
     let json = serde_json::to_string(action).map_err(|e| ActionError::Other(e.to_string()))?;
     let out = Command::new("pkexec")
         .arg(exe)
@@ -57,7 +66,7 @@ pub fn run_elevated(action: &Action) -> Result<String, ActionError> {
     match out.status.code() {
         // pkexec: 126 = dialog dismissed, 127 = not authorized.
         Some(126 | 127) => Err(ActionError::Cancelled),
-        code => super::helper_result(code.unwrap_or(-1), &String::from_utf8_lossy(&out.stderr)),
+        code => super::helper_result(code.unwrap_or(-1), &String::from_utf8_lossy(&out.stdout)),
     }
 }
 
@@ -150,6 +159,18 @@ fn pids() -> impl Iterator<Item = u32> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_update_keeps_the_place_of_the_program() {
+        assert_eq!(own_file("/usr/bin/taskdeck (deleted)".into()), Path::new("/usr/bin/taskdeck"));
+        assert_eq!(own_file("/usr/bin/taskdeck".into()), Path::new("/usr/bin/taskdeck"));
+        // Someone may really call it that.
+        let odd = std::env::temp_dir().join(format!("taskdeck-{} (deleted)", std::process::id()));
+        std::fs::write(&odd, "").unwrap();
+        let found = own_file(odd.clone());
+        std::fs::remove_file(&odd).unwrap();
+        assert_eq!(found, odd);
+    }
 
     #[test]
     fn wishes_of_the_desktop() {

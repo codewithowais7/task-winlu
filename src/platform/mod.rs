@@ -71,12 +71,13 @@ pub trait Control: Send + Sync {
     fn startup_items(&self) -> Result<Vec<StartupItem>, String>;
 }
 
-/// Entry point of the elevated helper: performs exactly one action and exits.
+/// Entry point of the elevated helper: performs exactly one action and exits. It tells what went
+/// wrong on stdout, because Linux itself writes to stderr when a library is older than expected.
 pub fn run_helper(json: &str) -> i32 {
     // Windows passes the request as hex, which needs no command line quoting.
     let bytes = if json.starts_with('{') { Some(json.as_bytes().to_vec()) } else { unhex(json) };
     let Some(action) = bytes.and_then(|b| serde_json::from_slice::<Action>(&b).ok()) else {
-        eprintln!("invalid helper request");
+        println!("invalid helper request");
         return HELPER_FAILED;
     };
     // Opening a file manager as root would be a mistake, so it is never elevated.
@@ -88,7 +89,7 @@ pub fn run_helper(json: &str) -> i32 {
         Err(ActionError::Gone) => HELPER_GONE,
         Err(ActionError::NeedsAdmin) => HELPER_DENIED,
         Err(e) => {
-            eprintln!("{e}");
+            println!("{e}");
             HELPER_FAILED
         }
     }

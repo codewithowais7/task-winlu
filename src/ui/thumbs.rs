@@ -44,7 +44,6 @@ pub struct Thumbs {
     ask: Sender<Str>,
     found: Receiver<(Str, Option<Picture>)>,
     known: HashMap<Str, Thumb>,
-    app: Thumb,
 }
 
 impl Thumbs {
@@ -66,14 +65,12 @@ impl Thumbs {
         if let Err(e) = std::thread::Builder::new().name("icons".into()).stack_size(1024 * 1024).spawn(work) {
             eprintln!("taskdeck: cannot start icons thread: {e}");
         }
-        let app = Thumb { source: Picture::decode(include_bytes!("../../packaging/taskdeck.png")), ..Thumb::default() };
-        Self { ask, found, known: HashMap::new(), app }
+        Self { ask, found, known: HashMap::new() }
     }
 
     /// Textures belong to one window and end with it.
     pub fn new_window(&mut self) {
         self.known.values_mut().for_each(|t| t.textures.clear());
-        self.app.textures.clear();
     }
 
     /// Takes in what the thread has found since the last frame.
@@ -99,9 +96,5 @@ impl Thumbs {
         self.known.insert(key.clone(), Thumb::default());
         self.ask.send(key.clone()).ok();
         false
-    }
-
-    pub fn paint_app(&mut self, ui: &Ui, rect: Rect) {
-        self.app.paint(ui, rect, Color32::WHITE);
     }
 }

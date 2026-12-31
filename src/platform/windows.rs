@@ -108,7 +108,6 @@ pub fn system_fonts() -> Fonts {
     let dir = PathBuf::from(std::env::var_os("WINDIR").unwrap_or_else(|| r"C:\Windows".into())).join("Fonts");
     Fonts {
         text: vec![dir.join("segoeui.ttf")],
-        strong: vec![dir.join("seguisb.ttf"), dir.join("segoeuib.ttf")],
         mono: vec![dir.join("consola.ttf")],
     }
 }

@@ -64,10 +64,8 @@ pub fn run_elevated(action: &Action) -> Result<String, ActionError> {
 pub fn system_fonts() -> Fonts {
     let t = Path::new("/usr/share/fonts/truetype");
     let ubuntu = ["ubuntu/UbuntuSans[wdth,wght].ttf", "ubuntu/Ubuntu[wdth,wght].ttf"].map(|f| t.join(f));
-    let with = |last: &str| ubuntu.iter().cloned().chain([t.join(last)]).collect();
     Fonts {
-        text: with("noto/NotoSans-Regular.ttf"),
-        strong: with("noto/NotoSans-Bold.ttf"),
+        text: ubuntu.into_iter().chain([t.join("noto/NotoSans-Regular.ttf")]).collect(),
         mono: vec![t.join("ubuntu/UbuntuSansMono[wght].ttf"), t.join("ubuntu/UbuntuMono[wght].ttf")],
     }
 }

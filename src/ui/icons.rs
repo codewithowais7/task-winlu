@@ -4,14 +4,8 @@ use eframe::egui::{Color32, Painter, Pos2, Rect, Shape, Stroke, pos2, vec2};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Icon {
-    Processes,
-    Performance,
-    Startup,
-    Services,
     Users,
-    Details,
     Settings,
-    Menu,
     Search,
     Pause,
     Play,
@@ -37,27 +31,6 @@ pub fn paint(p: &Painter, rect: Rect, icon: Icon, color: Color32) {
         line(&[(x0, y0), (x1, y0), (x1, y1), (x0, y1), (x0, y0)]);
     };
     match icon {
-        Icon::Processes => {
-            for y in [5.0, 10.5, 16.0] {
-                boxed(4.0, y, 7.0, y + 3.0);
-                line(&[(10.5, y + 1.5), (20.0, y + 1.5)]);
-            }
-        }
-        Icon::Performance => line(&[(3.0, 13.0), (7.0, 13.0), (10.0, 5.0), (14.0, 19.0), (17.0, 11.0), (21.0, 11.0)]),
-        Icon::Startup => {
-            let arc = |i: i32| {
-                let a = (-55.0 + i as f32 * 29.0).to_radians();
-                (12.0 + 8.0 * a.cos(), 13.0 + 8.0 * a.sin())
-            };
-            line(&(0..=10).map(arc).collect::<Vec<_>>());
-            line(&[(12.0, 3.0), (12.0, 12.0)]);
-        }
-        Icon::Services => {
-            boxed(4.0, 4.0, 20.0, 10.5);
-            boxed(4.0, 13.5, 20.0, 20.0);
-            line(&[(7.0, 7.2), (9.0, 7.2)]);
-            line(&[(7.0, 16.8), (9.0, 16.8)]);
-        }
         Icon::Users => {
             ring(12.0, 8.0, 3.8);
             let arc = |i: i32| {
@@ -66,12 +39,6 @@ pub fn paint(p: &Painter, rect: Rect, icon: Icon, color: Color32) {
             };
             line(&(0..=10).map(arc).collect::<Vec<_>>());
         }
-        Icon::Details => {
-            boxed(4.0, 4.5, 20.0, 19.5);
-            line(&[(4.0, 9.5), (20.0, 9.5)]);
-            line(&[(4.0, 14.5), (20.0, 14.5)]);
-            line(&[(10.0, 4.5), (10.0, 19.5)]);
-        }
         Icon::Settings => {
             for (y, x) in [(6.0, 15.0), (12.0, 8.0), (18.0, 13.0)] {
                 line(&[(4.0, y), (x - 2.2, y)]);
@@ -79,7 +46,6 @@ pub fn paint(p: &Painter, rect: Rect, icon: Icon, color: Color32) {
                 ring(x, y, 2.2);
             }
         }
-        Icon::Menu => [6.5, 12.0, 17.5].iter().for_each(|y| line(&[(4.0, *y), (20.0, *y)])),
         Icon::Search => {
             ring(10.5, 10.5, 6.0);
             line(&[(15.0, 15.0), (20.0, 20.0)]);

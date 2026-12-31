@@ -23,13 +23,23 @@ fn row(ui: &mut Ui, p: &Palette, title: &str, note: &str, control: impl FnOnce(&
     });
 }
 
+/// A titled part of the page. The title stands beside its rows when there is room.
 fn group(ui: &mut Ui, p: &Palette, title: &str, body: impl FnOnce(&mut Ui)) {
-    ui.label(RichText::new(title).font(strong(13.5)).color(p.text));
-    widgets::card(p).show(ui, |ui| {
-        ui.set_width(ui.available_width());
+    let heading = RichText::new(title).font(strong(17.0)).color(p.text);
+    ui.add_space(18.0);
+    if ui.available_width() < 640.0 {
+        ui.label(heading);
         body(ui);
+        return;
+    }
+    ui.horizontal_top(|ui| {
+        ui.allocate_ui_with_layout(vec2(170.0, 42.0), egui::Layout::top_down(Align::Min), |ui| {
+            ui.set_width(170.0);
+            ui.add_space(10.0);
+            ui.label(heading);
+        });
+        ui.vertical(|ui| body(ui));
     });
-    ui.add_space(12.0);
 }
 
 /// The Wayland protocol has no way for a program to keep itself on top.
@@ -39,7 +49,7 @@ fn native_wayland() -> bool {
 
 pub fn show(ui: &mut Ui, p: &Palette, st: &mut State) {
     egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
-        ui.set_max_width(ui.available_width().min(720.0));
+        ui.set_max_width(ui.available_width().min(780.0));
         let switch = |ui: &mut Ui, on: &mut bool, label: &str| {
             let r = widgets::toggle(ui, p, *on, label);
             if r.clicked() {
@@ -51,15 +61,15 @@ pub fn show(ui: &mut Ui, p: &Palette, st: &mut State) {
         group(ui, p, "Appearance", |ui| {
             row(ui, p, "Theme", "", |ui| {
                 let themes = [(Theme::Dark, "Dark"), (Theme::Light, "Light"), (Theme::System, "System")];
-                widgets::segmented(ui, p, &mut st.cfg.theme, &themes);
+                widgets::choice(ui, p, &mut st.cfg.theme, &themes);
             });
             row(ui, p, "Accent colour", "", |ui| {
                 for (i, (name, dark, light)) in ACCENTS.iter().enumerate().rev() {
                     let (rect, r) = ui.allocate_exact_size(vec2(24.0, 24.0), Sense::click());
                     let color = if p.dark { *dark } else { *light };
-                    ui.painter().circle_filled(rect.center(), 8.0, color);
+                    ui.painter().rect_filled(rect.shrink(5.0), 2.0, color);
                     if st.cfg.accent == i {
-                        ui.painter().circle_stroke(rect.center(), 11.0, Stroke::new(1.5, p.text));
+                        ui.painter().rect_stroke(rect.shrink(1.5), 4.0, Stroke::new(1.5, p.text), egui::StrokeKind::Inside);
                     }
                     r.widget_info(|| egui::WidgetInfo::selected(egui::Role::RadioButton, true, st.cfg.accent == i, *name));
                     if r.on_hover_text(*name).clicked() {
@@ -69,7 +79,7 @@ pub fn show(ui: &mut Ui, p: &Palette, st: &mut State) {
             });
             row(ui, p, "Size", "Added to the display's own scaling", |ui| {
                 let sizes = [(0.85, "85%"), (1.0, "100%"), (1.15, "115%"), (1.3, "130%"), (1.5, "150%")];
-                widgets::segmented(ui, p, &mut st.cfg.zoom, &sizes);
+                widgets::choice(ui, p, &mut st.cfg.zoom, &sizes);
             });
         });
 

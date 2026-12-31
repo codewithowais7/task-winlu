@@ -59,7 +59,7 @@ pub fn show(ui: &mut Ui, p: &Palette, st: &mut State) {
                             icons::paint(ui.painter(), at.shrink(2.0), Icon::Program, p.muted);
                         }
                     }
-                    ui.add(egui::Label::new(RichText::new(&target.name).font(strong(17.0)).color(p.text)).truncate());
+                    ui.add(egui::Label::new(RichText::new(&target.name).font(strong(19.0)).color(p.text)).truncate());
                 });
             });
         });
@@ -99,22 +99,22 @@ pub fn show(ui: &mut Ui, p: &Palette, st: &mut State) {
                 }
                 Some(Ok(d)) => d,
             };
-            for (k, v) in &d.facts {
-                line(ui, p, k, v);
-            }
+            let mut more: Vec<(&str, String)> = d.facts.iter().map(|(k, v)| (&**k, v.to_string())).collect();
             if !d.affinity.is_empty() {
                 let on = d.affinity.iter().filter(|c| **c).count();
-                line(ui, p, "CPU affinity", &format!("{on} of {} logical processors", d.affinity.len()));
+                more.push(("CPU affinity", format!("{on} of {} logical processors", d.affinity.len())));
             }
+            ui.add_space(6.0);
+            widgets::facts(ui, p, &more);
             ui.add_space(8.0);
             section(ui, p, "Memory", d.memory.len(), true, |ui| {
                 let max = d.memory.iter().map(|m| m.1).max().unwrap_or(1).max(1);
                 for (k, v) in &d.memory {
                     line(ui, p, k, &f::bytes(*v));
                     let (r, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 3.0), egui::Sense::hover());
-                    ui.painter().rect_filled(r, 1.5, p.raised);
+                    ui.painter().rect_filled(r, 0.0, p.raised);
                     let w = r.width() * (*v as f64 / max as f64) as f32;
-                    ui.painter().rect_filled(egui::Rect::from_min_size(r.min, egui::vec2(w, 3.0)), 1.5, p.mem);
+                    ui.painter().rect_filled(egui::Rect::from_min_size(r.min, egui::vec2(w, 3.0)), 0.0, p.muted);
                 }
             });
             section(ui, p, d.files_label, d.files.len(), false, |ui| list(ui, p, &d.files, "None that you may see."));
@@ -126,7 +126,7 @@ pub fn show(ui: &mut Ui, p: &Palette, st: &mut State) {
 
 fn line(ui: &mut Ui, p: &Palette, k: &str, v: &str) {
     ui.horizontal(|ui| {
-        ui.label(RichText::new(k).small().color(p.muted));
+        ui.label(RichText::new(k).color(p.muted));
         ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
             ui.add(egui::Label::new(RichText::new(v).color(p.text)).truncate().selectable(true)).on_hover_text(v);
         });

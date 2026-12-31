@@ -24,8 +24,6 @@ pub use picture::Picture;
 /// Font files, best first.
 pub struct Fonts {
     pub text: Vec<PathBuf>,
-    /// Semibold. A variable font is set to that weight.
-    pub strong: Vec<PathBuf>,
     pub mono: Vec<PathBuf>,
 }
 

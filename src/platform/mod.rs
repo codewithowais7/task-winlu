@@ -1,6 +1,7 @@
 //! Everything OS-specific sits behind these traits.
 
 use crate::telemetry::model::*;
+use eframe::egui;
 use std::collections::HashMap;
 
 mod nvidia;
@@ -20,12 +21,20 @@ use windows as os;
 pub use os::{PRIORITIES, collector, control, gpu_probe, icon, icon_key, is_admin, run_elevated, system_fonts};
 pub use picture::Picture;
 
-/// Gives the title bar the colours of the app, where the system allows that.
-pub fn title_bar(window: &eframe::Frame, back: [u8; 3], text: [u8; 3]) {
+/// Gives the title bar the look of the app: its colours on Windows, dark or light elsewhere.
+pub fn title_bar(ctx: &egui::Context, window: &eframe::Frame, dark: bool, [back, text]: [egui::Color32; 2]) {
     #[cfg(target_os = "windows")]
-    os::title_bar(window, back, text);
+    {
+        let _ = (ctx, dark);
+        let rgb = |c: egui::Color32| [c.r(), c.g(), c.b()];
+        os::title_bar(window, rgb(back), rgb(text));
+    }
     #[cfg(not(target_os = "windows"))]
-    let _ = (window, back, text);
+    {
+        let _ = (window, back, text);
+        let theme = if dark { egui::SystemTheme::Dark } else { egui::SystemTheme::Light };
+        ctx.send_viewport_cmd(egui::ViewportCommand::SetTheme(theme));
+    }
 }
 
 /// Whether the user switched off animations for the whole system.

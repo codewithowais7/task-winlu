@@ -217,8 +217,7 @@ impl<'a> App<'a> {
         if self.applied != Some(now) {
             self.applied = Some(now);
             theme::apply(ctx, &self.pal, self.calm);
-            let rgb = |c: egui::Color32| [c.r(), c.g(), c.b()];
-            platform::title_bar(window, rgb(self.pal.bg), rgb(self.pal.text));
+            platform::title_bar(ctx, window, self.pal.dark, [self.pal.bg, self.pal.text]);
             ctx.set_zoom_factor(self.st.cfg.zoom);
         }
         if self.on_top != self.st.cfg.always_on_top {

@@ -95,6 +95,7 @@ fn window() -> eframe::Result {
                 .with_min_inner_size([760.0, 480.0])
                 .with_icon(icon()),
             renderer: eframe::Renderer::Glow,
+            event_loop_builder: platform::event_loop(),
             ..Default::default()
         };
         let result = eframe::run_native("Taskdeck", options, Box::new(|cc| Ok(Box::new(App::new(cc, &mut st)))));

@@ -23,6 +23,7 @@ On both systems:
 - [ ] **Processes:** sort by memory, search, open the properties of a program, and end one that you started yourself.
 - [ ] Ask to end a process that is not yours. The system wants an administrator to agree. Choose **Cancel**.
 - [ ] Scroll a long list with the wheel and with a touchpad, also past its end.
+- [ ] Go to another window with Alt+Tab and come back, without touching the mouse. The wheel and a click work at once.
 - [ ] **Performance:** open every item, look at 24 hours, point at a spike, export a file.
 - [ ] **Startup** and **Services:** switch something harmless off and on again.
 - [ ] **Settings:** the light theme, a size of 150%, and the licences.

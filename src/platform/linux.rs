@@ -79,6 +79,11 @@ pub fn complain(text: &str) {
     eprintln!("taskdeck: {text}");
 }
 
+/// The one of winit does all that it has to, here.
+pub fn event_loop() -> Option<eframe::EventLoopBuilderHook> {
+    None
+}
+
 /// What the user set for all programs. The portal knows it on GNOME, KDE and others.
 pub fn wishes() -> Wishes {
     let portal = ["org.freedesktop.portal.Desktop", "/org/freedesktop/portal/desktop", "org.freedesktop.portal.Settings"];

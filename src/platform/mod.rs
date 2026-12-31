@@ -20,8 +20,8 @@ mod windows;
 use windows as os;
 
 pub use os::{
-    PRIORITIES, collector, complain, control, first_copy, gpu_probe, icon, icon_key, is_admin, run_elevated,
-    system_fonts, wishes,
+    PRIORITIES, collector, complain, control, event_loop, first_copy, gpu_probe, icon, icon_key, is_admin,
+    run_elevated, system_fonts, wishes,
 };
 pub use picture::Picture;
 

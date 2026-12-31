@@ -8,6 +8,7 @@ mod fit;
 mod gpu;
 mod icon;
 mod pdh;
+mod pointer;
 mod registry;
 mod sockets;
 
@@ -15,6 +16,7 @@ pub use end::watch_end;
 pub use first::first_copy;
 pub use fit::fit;
 pub use icon::{icon, icon_key};
+pub use pointer::event_loop;
 
 use super::{Collector, Control, GpuProbe, Wishes};
 use crate::telemetry::model::{Action, ActionError};

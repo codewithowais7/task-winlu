@@ -37,6 +37,14 @@ pub fn title_bar(ctx: &egui::Context, window: &eframe::Frame, dark: bool, [back,
     }
 }
 
+/// Whether the desktop asks for dark windows. `None` where egui finds out by itself.
+pub fn prefers_dark() -> Option<bool> {
+    #[cfg(target_os = "linux")]
+    return os::prefers_dark();
+    #[cfg(not(target_os = "linux"))]
+    None
+}
+
 /// Whether the user switched off animations for the whole system.
 pub fn calm() -> bool {
     #[cfg(target_os = "windows")]

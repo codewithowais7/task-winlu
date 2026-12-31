@@ -4,9 +4,12 @@
 //! busy, amber when it works, red when it is full. Red text is the only exception, for errors.
 
 use crate::config::{Config, Theme};
+use crate::platform;
 use eframe::egui::{self, Color32, CornerRadius, FontData, FontDefinitions, FontFamily, FontId, Margin, Shadow, Stroke, TextStyle};
 use std::path::PathBuf;
+use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, OnceLock};
+use std::time::Duration;
 
 /// Distances and corners. Things stand on a grid of 4 points: boxes keep [`INSET`] from the edge
 /// of the window and text keeps [`EDGE`], so highlights, tabs and buttons all line up.
@@ -249,9 +252,71 @@ pub fn fonts(system: impl FnOnce() -> Vec<PathBuf>) -> FontDefinitions {
     defs
 }
 
+/// Dark or light as the desktop wishes. On Linux the window library does not know.
+pub struct Desktop {
+    tell: Sender<bool>,
+    answer: Receiver<bool>,
+    dark: Option<bool>,
+}
+
+impl Desktop {
+    /// Waits for the first answer when it is `needed`, so that no window flashes in the wrong
+    /// theme. That takes a few milliseconds.
+    pub fn new(ctx: &egui::Context, needed: bool) -> Self {
+        let (tell, answer) = channel();
+        let mut d = Self { tell, answer, dark: None };
+        if d.ask(ctx) && needed {
+            d.dark = d.answer.recv_timeout(Duration::from_millis(150)).ok();
+        }
+        d
+    }
+
+    /// Returns whether an answer may come.
+    fn ask(&self, ctx: &egui::Context) -> bool {
+        let (tell, ctx) = (self.tell.clone(), ctx.clone());
+        if cfg!(target_os = "linux") {
+            std::thread::spawn(move || {
+                if let Some(dark) = platform::prefers_dark() {
+                    _ = tell.send(dark);
+                    ctx.request_repaint();
+                }
+            });
+        }
+        cfg!(target_os = "linux")
+    }
+
+    /// Passes the wish on to egui. Asks again when the user comes back to the window, perhaps
+    /// from the settings of the system.
+    pub fn follow(&mut self, ctx: &egui::Context, input: &mut egui::RawInput) {
+        if input.events.contains(&egui::Event::WindowFocused(true)) {
+            self.ask(ctx);
+        }
+        self.dark = self.answer.try_iter().last().or(self.dark);
+        if let Some(dark) = self.dark {
+            input.system_theme = Some(if dark { egui::Theme::Dark } else { egui::Theme::Light });
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_wish_of_the_desktop_reaches_egui() {
+        let (tell, answer) = channel();
+        let mut d = Desktop { tell: tell.clone(), answer, dark: None };
+        let mut theme = || {
+            let mut input = egui::RawInput::default();
+            d.follow(&egui::Context::default(), &mut input);
+            input.system_theme
+        };
+        assert_eq!(theme(), None);
+        tell.send(false).unwrap();
+        assert_eq!([theme(), theme()], [Some(egui::Theme::Light); 2]);
+        tell.send(true).unwrap();
+        assert_eq!(theme(), Some(egui::Theme::Dark));
+    }
 
     fn contrast(a: Color32, b: Color32) -> f32 {
         let light = |c: Color32| {

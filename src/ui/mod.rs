@@ -194,6 +194,7 @@ pub struct App<'a> {
     applied: Option<(bool, usize, u32)>,
     on_top: bool,
     wheel: scroll::Wheel,
+    desktop: theme::Desktop,
     /// The system asks for less motion.
     calm: bool,
 }
@@ -207,7 +208,8 @@ impl<'a> App<'a> {
         st.engine.attach(Some(cc.egui_ctx.clone()));
         st.exit = Exit::Quit;
         let pal = Palette::pick(&st.cfg, true);
-        Self { st, pal, applied: None, on_top: false, wheel: scroll::Wheel::default(), calm: platform::calm() }
+        let desktop = theme::Desktop::new(&cc.egui_ctx, st.cfg.theme == crate::config::Theme::System);
+        Self { st, pal, applied: None, on_top: false, wheel: scroll::Wheel::default(), desktop, calm: platform::calm() }
     }
 
     fn style(&mut self, ctx: &egui::Context, window: &eframe::Frame) {
@@ -546,6 +548,7 @@ impl eframe::App for App<'_> {
     }
 
     fn raw_input_hook(&mut self, ctx: &egui::Context, input: &mut egui::RawInput) {
+        self.desktop.follow(ctx, input);
         self.wheel.name(ctx, input);
     }
 

@@ -553,7 +553,7 @@ impl eframe::App for App<'_> {
     fn ui(&mut self, ui: &mut Ui, window: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
         self.style(&ctx, window);
-        scroll::wake(&ctx);
+        self.wheel.wake(&ctx);
         self.shortcuts(&ctx);
         self.st.thumbs.receive();
         if !self.st.paused {

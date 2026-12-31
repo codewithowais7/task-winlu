@@ -1,0 +1,47 @@
+# A tag such as v0.1.0 makes a draft of a release. Only a person can publish it, see RELEASING.md.
+name: release
+on:
+  push:
+    tags: ["v*"]
+permissions:
+  contents: read
+jobs:
+  # A few seconds, before anything is built.
+  notes:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: scripts/release-notes.sh "$GITHUB_REF_NAME" > notes.md
+      - uses: actions/upload-artifact@v7
+        with:
+          name: notes
+          path: notes.md
+  build:
+    needs: notes
+    uses: ./.github/workflows/ci.yml
+  draft:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: notes
+      - uses: actions/download-artifact@v8
+        with:
+          name: taskdeck-deb
+          path: files
+      - uses: actions/download-artifact@v8
+        with:
+          name: taskdeck-x86_64-pc-windows-msvc
+          path: files
+      - run: |
+          version="${GITHUB_REF_NAME#v}"
+          cd files
+          mv taskdeck.exe "taskdeck_${version}_windows.exe"
+          sha256sum -- * > SHA256SUMS.txt
+          gh release create "$GITHUB_REF_NAME" * --draft --verify-tag --title "Taskdeck $version" --notes-file ../notes.md

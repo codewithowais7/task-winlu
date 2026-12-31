@@ -21,6 +21,7 @@ use crate::config::Config;
 use crate::platform;
 use crate::telemetry::engine::{Engine, Event};
 use crate::telemetry::model::*;
+use crate::telemetry::update::Updates;
 use crate::tray::{Call, Tray};
 use crossbeam_channel::{Receiver, Sender};
 use eframe::egui::{self, Align, Key as K, Layout, Margin, Modifiers, RichText, Sense, Stroke, Ui, ViewportCommand, vec2};
@@ -68,9 +69,10 @@ struct Toast {
     text: String,
     error: bool,
     born: Instant,
-    until: Instant,
-    /// Offers to show this file.
-    file: Option<String>,
+    /// Without an end it stays until the user closes it.
+    until: Option<Instant>,
+    /// A button, and what it does.
+    offer: Option<(&'static str, Action)>,
 }
 
 /// Everything that outlives a window, so closing to the tray loses nothing.
@@ -97,6 +99,7 @@ pub struct State {
     inspector: inspector::Inspector,
     dialog: Option<Dialog>,
     toasts: Vec<Toast>,
+    updates: Updates,
 }
 
 impl State {
@@ -124,6 +127,7 @@ impl State {
             inspector: inspector::Inspector::default(),
             dialog: None,
             toasts: Vec::new(),
+            updates: Updates::default(),
         };
         s.sync_tray();
         s
@@ -155,8 +159,8 @@ impl State {
             text: text.into(),
             error,
             born: Instant::now(),
-            until: Instant::now() + Duration::from_secs(if error { 8 } else { 4 }),
-            file: None,
+            until: Some(Instant::now() + Duration::from_secs(if error { 8 } else { 4 })),
+            offer: None,
         });
     }
 
@@ -190,8 +194,19 @@ impl State {
                     }
                     self.inspector.receive(&p, d);
                 }
+                Event::Update(answer) => {
+                    if let Some(version) = self.updates.receive(answer, Instant::now()) {
+                        self.toasts.push(Toast {
+                            text: format!("Task Winlu {version} is available."),
+                            error: false,
+                            born: Instant::now(),
+                            until: None,
+                            offer: Some(("Download", Action::GetUpdate)),
+                        });
+                    }
+                }
                 Event::Done { action, result: Ok(note) } => {
-                    if !matches!(action, Action::OpenLocation(_)) {
+                    if !matches!(action, Action::OpenLocation(_) | Action::GetUpdate) {
                         let note = if note.is_empty() { String::new() } else { format!(" ({note})") };
                         self.toast(format!("{}: done{note}", action.describe()), false);
                     }
@@ -505,15 +520,16 @@ impl<'a> App<'a> {
         const OUT: f32 = 0.16;
         let (p, calm, st) = (self.pal, self.desktop.calm(), &mut *self.st);
         let now = Instant::now();
-        st.toasts.retain(|t| t.until > now);
-        let Some(next) = st.toasts.iter().map(|t| t.until).min() else { return };
-        // Sleeps until the next notice starts to leave.
-        ctx.request_repaint_after((next - now).saturating_sub(Duration::from_secs_f32(OUT)));
-        let mut open = None;
+        st.toasts.retain(|t| t.until.is_none_or(|end| end > now));
+        if let Some(next) = st.toasts.iter().filter_map(|t| t.until).min() {
+            // Sleeps until the next notice starts to leave.
+            ctx.request_repaint_after((next - now).saturating_sub(Duration::from_secs_f32(OUT)));
+        }
+        let mut wanted = None;
         let area = egui::Area::new(egui::Id::unique("toasts")).order(egui::Order::Foreground);
         area.anchor(egui::Align2::RIGHT_BOTTOM, vec2(-PAD, -56.0)).show(ctx, |ui| {
-            for t in st.toasts.iter().rev().take(4) {
-                let (age, left) = ((now - t.born).as_secs_f32(), (t.until - now).as_secs_f32());
+            for t in st.toasts.iter_mut().rev().take(4) {
+                let (age, left) = ((now - t.born).as_secs_f32(), t.until.map_or(f32::MAX, |end| (end - now).as_secs_f32()));
                 let (come, stay) = if calm { (1.0, 1.0) } else { (egui::emath::easing::cubic_out((age / IN).min(1.0)), (left / OUT).min(1.0)) };
                 if come * stay < 1.0 {
                     ctx.request_repaint();
@@ -527,19 +543,21 @@ impl<'a> App<'a> {
                         ui.set_max_width(420.0);
                         ui.horizontal(|ui| {
                             ui.add(egui::Label::new(RichText::new(&t.text).color(p.text)).wrap());
-                            if let Some(f) = &t.file
-                                && widgets::button(ui, &p, "Show file").clicked()
+                            if let Some((label, action)) = &t.offer
+                                && widgets::button(ui, &p, label).clicked()
                             {
-                                open = Some(f.clone());
+                                wanted = Some(action.clone());
+                            }
+                            if t.until.is_none() && widgets::icon_button(ui, &p, Icon::Close, "Close").clicked() {
+                                t.until = Some(now + Duration::from_secs_f32(OUT));
+                                ctx.request_repaint();
                             }
                         });
                     });
                 });
             }
         });
-        if let Some(f) = open {
-            st.act([Action::OpenLocation(f)]);
-        }
+        st.act(wanted);
     }
 
     fn close_requests(&mut self, ctx: &egui::Context) {
@@ -576,6 +594,9 @@ impl eframe::App for App<'_> {
     fn logic(&mut self, ctx: &egui::Context, _: &mut eframe::Frame) {
         self.close_requests(ctx);
         self.st.events();
+        if self.st.cfg.updates && self.st.updates.due(Instant::now()) {
+            self.st.engine.look_for_update();
+        }
     }
 
     fn raw_input_hook(&mut self, ctx: &egui::Context, input: &mut egui::RawInput) {

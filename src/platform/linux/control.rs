@@ -4,6 +4,7 @@ use super::desktop::parse_entry;
 use super::{file_name, list, pids, read, stat_of};
 use crate::platform::Control;
 use crate::telemetry::model::*;
+use crate::telemetry::update;
 use std::collections::HashMap;
 use std::io;
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
@@ -51,6 +52,7 @@ impl Control for LinuxControl {
                 })?;
             }
             Action::OpenLocation(path) => open_location(path)?,
+            Action::GetUpdate => super::open_page(update::PAGE)?,
             Action::Startup(item, on) => set_startup(item, *on)?,
             Action::Service { id, user, op } => systemctl(*user, *op, id)?,
         }

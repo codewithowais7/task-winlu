@@ -3,7 +3,7 @@
 [![Checks](https://github.com/codewithowais7/task-winlu/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/codewithowais7/task-winlu/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
-A task manager for Windows and Ubuntu that remembers the last 24 hours. It is a small native program, written in Rust. There is no browser engine in it, no account, and it sends nothing anywhere. When the system does not report a value, you see "–" and not a made-up number.
+A task manager for Windows and Ubuntu that remembers the last 24 hours. It is a small native program, written in Rust. There is no browser engine in it, no account, and nothing about you or your computer leaves it. When the system does not report a value, you see "–" and not a made-up number.
 
 <picture>
   <source media="(prefers-color-scheme: light)" srcset="docs/processes-light.png">
@@ -25,6 +25,8 @@ sudo apt install ./taskwinlu_*_amd64.deb
 Then open Task Winlu from the app menu. `sudo apt remove taskwinlu` removes it again.
 
 On other systems, [build it yourself](#build-it-yourself).
+
+**New versions:** when there is one, Task Winlu says so in the corner of the window, and **Download** opens the page above. To find out, it asks GitHub for the number of the latest version, at the start and then once a day. As with every visit to a website, GitHub sees your internet address, but the app adds nothing about you or your computer. It downloads and installs nothing by itself. Turn it off under **Settings → About**. On Ubuntu it needs `curl` or `wget`.
 
 ## What makes it different
 
@@ -52,7 +54,7 @@ On other systems, [build it yourself](#build-it-yourself).
 | Services | Start, stop, restart, enable and disable (systemd or Windows services) |
 | Users | Usage per signed-in user, expandable to processes |
 | Details | Every process in one plain table, with export |
-| Settings | Theme, accent colour, size, tray, history |
+| Settings | Theme, accent colour, size, tray, history, notice of new versions |
 
 **Keys:** `Ctrl+F` search, `Del` end task, `Space` pause, `1`–`7` pages, arrows move, `Enter` properties, `Esc` back. In a chart: drag to move, `Ctrl`+wheel to zoom, double-click to reset.
 

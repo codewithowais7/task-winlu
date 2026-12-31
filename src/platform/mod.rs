@@ -20,7 +20,7 @@ mod windows;
 use windows as os;
 
 pub use os::{
-    PRIORITIES, collector, complain, control, event_loop, first_copy, gpu_probe, icon, icon_key, is_admin,
+    PRIORITIES, collector, complain, control, event_loop, fetch, first_copy, gpu_probe, icon, icon_key, is_admin,
     run_elevated, system_fonts, wishes,
 };
 pub use picture::Picture;
@@ -108,8 +108,8 @@ pub fn run_helper(json: &str) -> i32 {
         println!("invalid helper request");
         return HELPER_FAILED;
     };
-    // Opening a file manager as root would be a mistake, so it is never elevated.
-    if matches!(action, Action::OpenLocation(_)) {
+    // Opening a file manager or a browser as root would be a mistake, so it is never elevated.
+    if matches!(action, Action::OpenLocation(_) | Action::GetUpdate) {
         return HELPER_FAILED;
     }
     match control().run(&action) {
@@ -139,5 +139,65 @@ fn helper_result(code: i32, message: &str) -> Result<String, ActionError> {
         HELPER_DENIED => Err(ActionError::Other("the system refused, even with administrator rights".into())),
         _ if message.trim().is_empty() => Err(ActionError::Other(format!("the helper failed (code {code})"))),
         _ => Err(ActionError::Other(message.trim().into())),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::{Read, Write};
+    use std::net::TcpListener;
+    use std::time::{Duration, Instant};
+
+    /// Answers one request with `answer`, and returns the address and what was asked.
+    fn server(answer: &'static str) -> (String, std::thread::JoinHandle<String>) {
+        let door = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/latest?x=1", door.local_addr().unwrap());
+        let asked = std::thread::spawn(move || {
+            // Not for ever, or a request that never comes would block the tests.
+            door.set_nonblocking(true).unwrap();
+            let end = Instant::now() + Duration::from_secs(20);
+            let mut guest = loop {
+                match door.accept() {
+                    Ok((guest, _)) => break guest,
+                    Err(_) if Instant::now() < end => std::thread::sleep(Duration::from_millis(5)),
+                    Err(e) => panic!("nobody asked: {e}"),
+                }
+            };
+            guest.set_nonblocking(false).unwrap();
+            guest.set_read_timeout(Some(Duration::from_secs(20))).unwrap();
+            let (mut asked, mut part) = (String::new(), [0; 4096]);
+            while !asked.contains("\r\n\r\n") {
+                let n = guest.read(&mut part).unwrap();
+                assert!(n > 0, "the request ended early: {asked}");
+                asked += &String::from_utf8_lossy(&part[..n]);
+            }
+            guest.write_all(answer.as_bytes()).unwrap();
+            asked
+        });
+        (url, asked)
+    }
+
+    #[test]
+    fn fetches_a_page_and_says_nothing_about_the_user() {
+        let (url, asked) = server("HTTP/1.1 200 OK\r\nContent-Length: 14\r\nConnection: close\r\n\r\n{\"a\":\"\u{fc} 1.0\"}");
+        assert_eq!(fetch(&url).as_deref(), Ok("{\"a\":\"\u{fc} 1.0\"}"));
+        let asked = asked.join().unwrap();
+        assert!(asked.starts_with("GET /latest?x=1 HTTP/1."), "{asked}");
+        let known = ["host", "user-agent", "accept", "accept-encoding", "connection"];
+        for line in asked.lines().skip(1).filter(|l| !l.is_empty()) {
+            let (name, value) = line.split_once(": ").unwrap();
+            assert!(known.contains(&name.to_lowercase().as_str()), "{line}");
+            assert!(!name.eq_ignore_ascii_case("user-agent") || value == "taskwinlu", "{line}");
+        }
+    }
+
+    #[test]
+    fn a_page_that_is_not_there_is_an_error() {
+        let (url, asked) = server("HTTP/1.1 404 Not Found\r\nContent-Length: 2\r\nConnection: close\r\n\r\nno");
+        assert!(fetch(&url).is_err());
+        asked.join().unwrap();
+        // Nobody listens on port 1.
+        assert!(fetch("https://127.0.0.1:1/").is_err());
     }
 }

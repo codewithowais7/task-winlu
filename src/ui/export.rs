@@ -4,7 +4,7 @@ use super::format as f;
 use super::{State, Toast};
 use crate::telemetry::engine::unix_now;
 use crate::telemetry::history::Point;
-use crate::telemetry::model::Snapshot;
+use crate::telemetry::model::{Action, Snapshot};
 use std::fmt::Write;
 use std::io;
 use std::path::PathBuf;
@@ -31,8 +31,8 @@ pub fn report(st: &mut State, r: io::Result<PathBuf>) {
             text: format!("Saved {}", p.file_name().unwrap_or_default().to_string_lossy()),
             error: false,
             born: Instant::now(),
-            until: Instant::now() + Duration::from_secs(8),
-            file: Some(p.to_string_lossy().into_owned()),
+            until: Some(Instant::now() + Duration::from_secs(8)),
+            offer: Some(("Show file", Action::OpenLocation(p.to_string_lossy().into_owned()))),
         }),
         Err(e) => st.toast(format!("Export failed: {e}"), true),
     }

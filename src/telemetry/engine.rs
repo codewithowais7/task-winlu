@@ -3,11 +3,13 @@
 //! * `sampler`: processes, CPU, memory, disks, network; owns history writes
 //! * `gpu`: vendor drivers can be slow, so they get their own thread
 //! * `worker`: service and startup lists, inspector details
-//! * one short-lived thread per action, since an authorization prompt can wait for minutes
+//! * one short-lived thread per action, since an authorization prompt can wait for minutes, and
+//!   per look for a newer version
 
 use super::history::{History, Unit};
 use super::model::*;
 use super::persist;
+use super::update;
 use crate::platform::{self, Control, GpuFrame};
 use crossbeam_channel::{Receiver, RecvTimeoutError, Sender, bounded, unbounded};
 use std::path::Path;
@@ -42,6 +44,7 @@ pub enum Job {
 pub enum Event {
     Done { action: Action, result: Result<String, ActionError> },
     Details(ProcRef, Result<Details, ActionError>),
+    Update(update::Answer),
 }
 
 pub struct Engine {
@@ -158,6 +161,15 @@ impl Engine {
 
     pub fn request(&self, job: Job) {
         self.jobs.send(job).ok();
+    }
+
+    /// The answer comes as an event.
+    pub fn look_for_update(&self) {
+        let (tx, s) = (self.events_tx.clone(), self.shared.clone());
+        spawn("update", move || {
+            tx.send(Event::Update(update::look())).ok();
+            s.repaint();
+        });
     }
 
     pub fn act(&self, action: Action, elevated: bool) {

@@ -30,7 +30,7 @@ Section: utils
 Priority: optional
 Installed-Size: $(du -sk "$root/usr" | cut -f1)
 Depends: libc6 (>= $glibc), libegl1, libfontconfig1, libgcc-s1, libgl1, libwayland-client0, libwayland-egl1, libx11-6, libx11-xcb1, libxcursor1, libxi6, libxkbcommon-x11-0, libxkbcommon0, libxrender1
-Recommends: pkexec, systemd, xdg-utils
+Recommends: curl | wget, pkexec, systemd, xdg-utils
 Description: task manager with 24 hours of history
  Shows what is using the computer, now and over the last 24 hours: programs,
  processor, memory, disks, network and graphics cards. It can end programs,

@@ -327,6 +327,8 @@ pub enum Action {
     SetPriority(ProcRef, i32),
     SetAffinity(ProcRef, Vec<bool>),
     OpenLocation(String),
+    /// Shows where the newest version is.
+    GetUpdate,
     Startup(StartupItem, bool),
     Service { id: String, user: bool, op: ServiceOp },
 }
@@ -343,6 +345,7 @@ impl Action {
             Self::SetPriority(r, _) => format!("Set priority of {}", p(r)),
             Self::SetAffinity(r, _) => format!("Set CPU affinity of {}", p(r)),
             Self::OpenLocation(_) => "Open file location".into(),
+            Self::GetUpdate => "Open the download page".into(),
             Self::Startup(i, true) => format!("Enable {}", i.name),
             Self::Startup(i, false) => format!("Disable {}", i.name),
             Self::Service { id, op, .. } => format!("{} {id}", capital(op.verb())),

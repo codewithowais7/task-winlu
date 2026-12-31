@@ -8,10 +8,12 @@ mod first;
 mod gpu;
 mod icon;
 mod sockets;
+mod web;
 
 pub use end::watch_end;
 pub use first::first_copy;
 pub use icon::{icon, icon_key};
+pub use web::{fetch, open_page};
 
 use super::{Collector, Control, GpuProbe, Wishes};
 use crate::telemetry::model::{Action, ActionError};

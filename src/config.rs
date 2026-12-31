@@ -31,6 +31,8 @@ pub struct Config {
     pub start_minimized: bool,
     pub persist_history: bool,
     pub confirm: bool,
+    /// Whether to ask GitHub for a newer version.
+    pub updates: bool,
     pub view: View,
     pub window: Window,
     pub per_core: bool,
@@ -49,6 +51,7 @@ impl Default for Config {
             start_minimized: false,
             persist_history: true,
             confirm: true,
+            updates: true,
             view: View::Grouped,
             window: Window::S60,
             per_core: false,

@@ -4,6 +4,7 @@ use super::registry::Key;
 use super::{Handle, error, from_ptr, last_error, message, narrow, wide};
 use crate::platform::Control;
 use crate::telemetry::model::*;
+use crate::telemetry::update;
 use std::os::windows::process::CommandExt;
 use std::path::PathBuf;
 use std::time::Duration;
@@ -79,6 +80,7 @@ impl Control for WindowsControl {
                     .spawn()
                     .map_err(|e| ActionError::Other(e.to_string()))?;
             }
+            Action::GetUpdate => super::open_page(update::PAGE)?,
             Action::Startup(item, on) => set_startup(item, *on)?,
             Action::Service { id, op, .. } => service(id, *op)?,
         }

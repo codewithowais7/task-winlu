@@ -28,8 +28,9 @@ On both systems:
 - [ ] **Startup** and **Services:** switch something harmless off and on again.
 - [ ] **Settings:** the light theme, a size of 150%, and the licences. "Tell me about new versions" does not say that GitHub could not be asked. (It does as long as no release is published.)
 - [ ] Turn on the tray and close the window. The icon brings it back.
-- [ ] Open Task Winlu a second time, with the window open and with the window hidden. The same window is shown, and there is still one icon. On GNOME, a notice may say first that Task Winlu is ready.
-- [ ] Sign out and in again. The charts still show the time before.
+- [ ] Open Task Winlu a second time, with the window open and with the window hidden. It comes to the front, and there is still one icon.
+- [ ] Press the shortcut (Ubuntu: Ctrl+Shift+Esc, Windows: Win+Shift+Esc after turning it on in the settings) with Task Winlu closed, open and behind another window. Turn it off, and nothing opens any more.
+- [ ] Sign out and in again. The shortcut still works. The charts still show the time before.
 - [ ] Turn off animations in the settings of the system. Nothing slides any more.
 
 On Ubuntu also: install the package, open Task Winlu from the app menu, and remove the package again.

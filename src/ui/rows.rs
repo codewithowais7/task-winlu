@@ -223,8 +223,8 @@ pub fn build(procs: &[Proc], r: &Request) -> Vec<Row> {
             }
             let at = out.len();
             grouped(users, &mut out, true);
-            // Windows does not tell a standard user who runs the system's processes.
-            out[at..].iter_mut().filter(|r| r.label.is_empty()).for_each(|r| r.label = super::format::NONE.into());
+            // Windows does not tell a standard user who runs the processes of other accounts.
+            out[at..].iter_mut().filter(|r| r.label.is_empty()).for_each(|r| r.label = "System and other users".into());
         }
         Layout::Processes(ViewKey::Grouped) => {
             for kind in [ProcKind::App, ProcKind::Background, ProcKind::System] {
@@ -346,6 +346,7 @@ mod tests {
             app: app.map(Into::into),
             kind,
             exe: "".into(),
+            icon: "".into(),
             cmd: format!("/usr/bin/{name} --flag").into(),
             user: if kind == ProcKind::System { "root" } else { "sam" }.into(),
             state: ProcState::Running,
@@ -424,7 +425,7 @@ mod tests {
         assert_eq!((rows[0].sums.cpu, rows[0].sums.disk, rows[1].sums.disk), (17.0, Some(5.0), None));
         let mut unknown = sample();
         unknown.iter_mut().filter(|p| &*p.user == "root").for_each(|p| p.user = "".into());
-        assert_eq!(build(&unknown, &r).iter().map(|r| &*r.label).collect::<Vec<_>>(), ["sam", "\u{2013}"]);
+        assert_eq!(build(&unknown, &r).iter().map(|r| &*r.label).collect::<Vec<_>>(), ["sam", "System and other users"]);
     }
 
     #[test]

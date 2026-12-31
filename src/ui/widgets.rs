@@ -1,15 +1,15 @@
 //! Small building blocks shared by the pages.
 
 use super::icons::{self, Icon};
-use super::theme::Palette;
+use super::theme::{Palette, strong};
 use crate::telemetry::history::Point;
+use eframe::egui::text::{LayoutJob, TextWrapping};
 use eframe::egui::{self, Align2, Color32, CornerRadius, FontId, Mesh, Rect, Response, RichText, Sense, Shape, Stroke, Ui, Vec2, pos2, vec2};
 
 pub fn card(p: &Palette) -> egui::Frame {
     egui::Frame::new()
         .fill(p.panel)
-        .stroke(Stroke::new(1.0, p.border))
-        .corner_radius(CornerRadius::same(10))
+        .corner_radius(CornerRadius::same(12))
         .inner_margin(14)
 }
 
@@ -27,7 +27,7 @@ pub fn icon_button(ui: &mut Ui, p: &Palette, icon: Icon, tip: &str) -> Response 
 /// A row of mutually exclusive choices. Returns true when the choice changed.
 pub fn segmented<T: PartialEq + Copy>(ui: &mut Ui, p: &Palette, value: &mut T, options: &[(T, &str)]) -> bool {
     let mut changed = false;
-    egui::Frame::new().fill(p.raised).corner_radius(7).inner_margin(2).show(ui, |ui| {
+    egui::Frame::new().fill(p.raised).corner_radius(8).inner_margin(3).show(ui, |ui| {
         ui.spacing_mut().item_spacing.x = 2.0;
         ui.horizontal(|ui| {
             // In a right-to-left row the first widget lands on the right.
@@ -39,8 +39,11 @@ pub fn segmented<T: PartialEq + Copy>(ui: &mut Ui, p: &Palette, value: &mut T, o
                 let on = value == v;
                 let text = RichText::new(*label).color(if on { p.text } else { p.muted });
                 let b = egui::Button::new(text)
-                    .fill(if on { p.panel } else { Color32::TRANSPARENT })
-                    .stroke(if on { Stroke::new(1.0, p.border) } else { Stroke::NONE })
+                    .fill(match (on, p.dark) {
+                        (false, _) => Color32::TRANSPARENT,
+                        (true, true) => p.hover.lerp_to_gamma(p.text, 0.10),
+                        (true, false) => p.panel,
+                    })
                     .min_size(vec2(0.0, 24.0));
                 let r = ui.add(b);
                 r.widget_info(|| egui::WidgetInfo::selected(egui::Role::RadioButton, true, on, *label));
@@ -60,7 +63,7 @@ pub fn toggle(ui: &mut Ui, p: &Palette, on: bool, label: &str) -> Response {
     let t = ui.ctx().animate_bool_responsive(r.id, on);
     let alpha = if ui.is_enabled() { 1.0 } else { 0.4 };
     let track = if on { p.accent } else { p.hover };
-    ui.painter().rect(rect, 10.0, track.gamma_multiply(alpha), Stroke::new(1.0, p.border), egui::StrokeKind::Inside);
+    ui.painter().rect_filled(rect, 10.0, track.gamma_multiply(alpha));
     let x = egui::lerp(rect.left() + 10.0..=rect.right() - 10.0, t);
     let knob = if on { Color32::WHITE } else { p.muted };
     ui.painter().circle_filled(pos2(x, rect.center().y), 6.5, knob.gamma_multiply(alpha));
@@ -79,17 +82,17 @@ pub fn status(ui: &mut Ui, p: &Palette, color: Color32, text: &str) {
 
 /// Label above value, laid out in as many columns as fit.
 pub fn facts(ui: &mut Ui, p: &Palette, items: &[(&str, String)]) {
-    let cols = ((ui.available_width() / 170.0) as usize).clamp(1, 6);
+    let cols = ((ui.available_width() / 150.0) as usize).clamp(1, 6);
     let width = ui.available_width() / cols as f32 - 10.0;
     for row in items.chunks(cols) {
         ui.horizontal_top(|ui| {
             for (k, v) in row {
-                ui.allocate_ui(vec2(width, 38.0), |ui| {
+                ui.allocate_ui(vec2(width, 42.0), |ui| {
                     ui.set_width(width);
                     ui.vertical(|ui| {
                         ui.spacing_mut().item_spacing.y = 1.0;
                         ui.label(RichText::new(*k).small().color(p.muted));
-                        ui.add(egui::Label::new(RichText::new(v).color(p.text)).truncate().selectable(true))
+                        ui.add(egui::Label::new(RichText::new(v).font(strong(14.5)).color(p.text)).truncate().selectable(true))
                             .on_hover_text(v);
                     });
                 });
@@ -101,7 +104,7 @@ pub fn facts(ui: &mut Ui, p: &Palette, items: &[(&str, String)]) {
 pub fn empty(ui: &mut Ui, p: &Palette, title: &str, hint: &str) {
     ui.vertical_centered(|ui| {
         ui.add_space((ui.available_height() * 0.35).min(200.0));
-        ui.label(RichText::new(title).size(16.0).color(p.text));
+        ui.label(RichText::new(title).font(strong(16.0)).color(p.text));
         ui.label(RichText::new(hint).color(p.muted));
     });
 }
@@ -146,13 +149,17 @@ pub fn sparkline(ui: &Ui, rect: Rect, points: &[Point], max: f32, color: Color32
     flush(&mut run);
 }
 
-/// Text cut off at the right edge of `rect`.
+/// One line of text. What does not fit in `rect` ends in "…".
 pub fn text_in(ui: &Ui, rect: Rect, align: Align2, text: &str, size: f32, color: Color32) {
-    ui.painter().with_clip_rect(rect.intersect(ui.clip_rect())).text(
-        align.pos_in_rect(&rect),
-        align,
-        text,
-        FontId::proportional(size),
-        color,
-    );
+    font_in(ui, rect, align, text, FontId::proportional(size), color);
+}
+
+/// Like [`text_in`], in any font. Returns where the text is.
+pub fn font_in(ui: &Ui, rect: Rect, align: Align2, text: &str, font: FontId, color: Color32) -> Rect {
+    let mut job = LayoutJob::simple_singleline(text.to_owned(), font, color);
+    job.wrap = TextWrapping::truncate_at_width(rect.width());
+    let galley = ui.painter().layout_job(job);
+    let at = align.anchor_size(align.pos_in_rect(&rect), galley.size());
+    ui.painter().with_clip_rect(rect.intersect(ui.clip_rect())).galley(at.min, galley, color);
+    at
 }

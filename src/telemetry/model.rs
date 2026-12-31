@@ -65,6 +65,9 @@ pub struct Proc {
     pub app: Option<Str>,
     pub kind: ProcKind,
     pub exe: Str,
+    /// Names the program's picture for [`crate::platform::icon`]. Empty when unknown.
+    #[serde(skip)]
+    pub icon: Str,
     pub cmd: Str,
     pub user: Str,
     pub state: ProcState,

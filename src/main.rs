@@ -52,30 +52,8 @@ fn snapshot() {
     }
 }
 
-/// The app icon: the activity line on a rounded tile.
 fn icon() -> egui::IconData {
-    const N: usize = 64;
-    let line = [(8.0, 36.0), (20.0, 36.0), (27.0, 14.0), (38.0, 50.0), (45.0, 28.0), (56.0, 28.0)];
-    let distance = |x: f32, y: f32| {
-        line.windows(2)
-            .map(|w| {
-                let ((ax, ay), (bx, by)) = (w[0], w[1]);
-                let (dx, dy) = (bx - ax, by - ay);
-                let t = (((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy)).clamp(0.0, 1.0);
-                (x - ax - t * dx).hypot(y - ay - t * dy)
-            })
-            .fold(f32::MAX, f32::min)
-    };
-    let mut rgba = Vec::with_capacity(N * N * 4);
-    for i in 0..N * N {
-        let (x, y) = ((i % N) as f32 + 0.5, (i / N) as f32 + 0.5);
-        let corner = ((x - 32.0).abs() - 18.0).max(0.0).hypot(((y - 32.0).abs() - 18.0).max(0.0));
-        let cover = (14.5 - corner).clamp(0.0, 1.0);
-        let ink = (3.5 - distance(x, y)).clamp(0.0, 1.0);
-        let mix = |a: f32, b: f32| (a + (b - a) * ink) as u8;
-        rgba.extend([mix(22.0, 57.0), mix(26.0, 135.0), mix(34.0, 229.0), (cover * 255.0) as u8]);
-    }
-    egui::IconData { rgba, width: N as u32, height: N as u32 }
+    eframe::icon_data::from_png_bytes(include_bytes!("../packaging/taskdeck.png")).unwrap_or_default()
 }
 
 fn window() -> eframe::Result {

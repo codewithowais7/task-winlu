@@ -1,9 +1,10 @@
 //! Colours, fonts and egui style.
 
 use crate::config::{Config, Theme};
+use crate::platform::Fonts;
 use eframe::egui::{self, Color32, CornerRadius, FontData, FontDefinitions, FontFamily, FontId, Margin, Stroke, TextStyle};
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 #[derive(Clone, Copy)]
 pub struct Palette {
@@ -16,6 +17,8 @@ pub struct Palette {
     pub text: Color32,
     pub muted: Color32,
     pub accent: Color32,
+    /// Background of the main button, dark enough for white text.
+    pub fill: Color32,
     pub cpu: Color32,
     pub mem: Color32,
     pub disk: Color32,
@@ -32,9 +35,9 @@ const fn hex(v: u32) -> Color32 {
 
 /// `(name, dark step, light step)`
 pub const ACCENTS: [(&str, Color32, Color32); 5] = [
-    ("Blue", hex(0x3987E5), hex(0x2A78D6)),
+    ("Violet", hex(0x8F80FF), hex(0x5B47E0)),
     ("Teal", hex(0x00A888), hex(0x008A70)),
-    ("Violet", hex(0x9085E9), hex(0x6A4CE2)),
+    ("Blue", hex(0x3987E5), hex(0x2A78D6)),
     ("Rose", hex(0xE24D8B), hex(0xC93A76)),
     ("Amber", hex(0xC98500), hex(0xA66A00)),
 ];
@@ -42,14 +45,15 @@ pub const ACCENTS: [(&str, Color32, Color32); 5] = [
 // The five metric hues were checked for colour-blind separation on both surfaces.
 const DARK: Palette = Palette {
     dark: true,
-    bg: hex(0x0F1115),
-    panel: hex(0x161A22),
-    raised: hex(0x1D222C),
-    hover: hex(0x232936),
-    border: hex(0x272D39),
-    text: hex(0xE7EAF0),
-    muted: hex(0x939BAA),
+    bg: hex(0x12131C),
+    panel: hex(0x1A1C28),
+    raised: hex(0x252838),
+    hover: hex(0x2C3043),
+    border: hex(0x2B2E40),
+    text: hex(0xEEF0F8),
+    muted: hex(0x9BA1B8),
     accent: ACCENTS[0].1,
+    fill: ACCENTS[0].2,
     cpu: hex(0x3987E5),
     mem: hex(0x199E70),
     disk: hex(0xC98500),
@@ -62,14 +66,15 @@ const DARK: Palette = Palette {
 
 const LIGHT: Palette = Palette {
     dark: false,
-    bg: hex(0xF5F6F8),
+    bg: hex(0xF0F1F8),
     panel: hex(0xFFFFFF),
-    raised: hex(0xEFF1F4),
-    hover: hex(0xE6E9EE),
-    border: hex(0xDADEE5),
-    text: hex(0x181B21),
-    muted: hex(0x5C6472),
+    raised: hex(0xE9EBF4),
+    hover: hex(0xE1E4F0),
+    border: hex(0xDCDFEB),
+    text: hex(0x171926),
+    muted: hex(0x596078),
     accent: ACCENTS[0].2,
+    fill: ACCENTS[0].2,
     cpu: hex(0x2A78D6),
     mem: hex(0x1BAF7A),
     disk: hex(0xEDA100),
@@ -88,7 +93,7 @@ impl Palette {
             Theme::System => system_dark,
         };
         let a = ACCENTS[cfg.accent % ACCENTS.len()];
-        if dark { Self { accent: a.1, ..DARK } } else { Self { accent: a.2, ..LIGHT } }
+        if dark { Self { accent: a.1, fill: a.2, ..DARK } } else { Self { accent: a.2, fill: a.2, ..LIGHT } }
     }
 }
 
@@ -100,7 +105,7 @@ pub fn apply(ctx: &egui::Context, p: &Palette) {
             (TextStyle::Small, font(11.5)),
             (TextStyle::Body, font(13.5)),
             (TextStyle::Button, font(13.5)),
-            (TextStyle::Heading, font(20.0)),
+            (TextStyle::Heading, strong(21.0)),
             (TextStyle::Monospace, FontId::new(12.5, FontFamily::Monospace)),
         ]
         .into();
@@ -120,7 +125,7 @@ pub fn apply(ctx: &egui::Context, p: &Palette) {
         v.extreme_bg_color = if p.dark { p.bg } else { p.panel };
         v.faint_bg_color = p.raised;
         v.window_stroke = Stroke::new(1.0, p.border);
-        v.window_corner_radius = CornerRadius::same(10);
+        v.window_corner_radius = CornerRadius::same(12);
         v.menu_corner_radius = CornerRadius::same(8);
         v.hyperlink_color = p.accent;
         v.selection.bg_fill = p.accent.gamma_multiply(if p.dark { 0.35 } else { 0.22 });
@@ -138,22 +143,51 @@ pub fn apply(ctx: &egui::Context, p: &Palette) {
             w.bg_fill = fill;
             w.weak_bg_fill = fill;
             w.fg_stroke = Stroke::new(1.0, fg);
-            w.bg_stroke = Stroke::new(1.0, p.border);
+            w.bg_stroke = Stroke::NONE;
             w.corner_radius = r;
             w.expansion = 0.0;
         }
+        // Surfaces are told apart by their tone. Lines are left for separators.
+        v.widgets.noninteractive.bg_stroke = Stroke::new(1.0, p.border);
+        v.table.striped = false;
+        v.table.hovered_row_fill = Some(p.raised);
+        v.table.selected_row_fill = Some(p.panel.lerp_to_gamma(p.accent, if p.dark { 0.26 } else { 0.18 }));
+        v.table.header_stroke = Stroke::new(1.0, p.border);
+        v.table.resize_stroke = Some(Stroke::new(1.0, Color32::TRANSPARENT));
     });
 }
 
+/// Semibold, for the few things that should be read first.
+pub fn strong(size: f32) -> FontId {
+    FontId::new(size, FontFamily::Name("strong".into()))
+}
+
 /// Uses the desktop's own typeface, so the app looks native and ships no font files.
-pub fn fonts((ui, mono): (Vec<PathBuf>, Vec<PathBuf>)) -> FontDefinitions {
+pub fn fonts(system: impl FnOnce() -> Fonts) -> FontDefinitions {
+    // Read once and kept, because every reopened window needs them again.
+    static FILES: OnceLock<[Option<&'static [u8]>; 3]> = OnceLock::new();
+    let [text, bold, mono] = *FILES.get_or_init(|| {
+        let first = |files: &[PathBuf]| files.iter().find_map(|f| Some((f.clone(), &*std::fs::read(f).ok()?.leak())));
+        let f = system();
+        let text = first(&f.text);
+        // A variable font holds every weight in one file.
+        let same = text.clone().filter(|t| f.strong.contains(&t.0));
+        let bold = same.or_else(|| first(&f.strong));
+        [text, bold, first(&f.mono)].map(|x| x.map(|x| x.1))
+    });
     let mut defs = FontDefinitions::default();
-    for (files, family) in [(ui, FontFamily::Proportional), (mono, FontFamily::Monospace)] {
-        if let Some(bytes) = files.iter().find_map(|f| std::fs::read(f).ok()) {
-            let name = format!("system {family:?}");
-            defs.font_data.insert(name.clone(), Arc::new(FontData::from_owned(bytes)));
-            defs.families.entry(family).or_default().insert(0, name);
+    let fallback = defs.families.get(&FontFamily::Proportional).cloned().unwrap_or_default();
+    let name = FontFamily::Name("strong".into());
+    defs.families.insert(name.clone(), fallback);
+    for (bytes, family) in [(text, FontFamily::Proportional), (bold.or(text), name.clone()), (mono, FontFamily::Monospace)] {
+        let Some(bytes) = bytes else { continue };
+        let mut data = FontData::from_static(bytes);
+        if family == name {
+            data.tweak.coords = egui::epaint::text::VariationCoords::new([(b"wght", 600.0)]);
         }
+        let key = format!("system {family:?}");
+        defs.font_data.insert(key.clone(), Arc::new(data));
+        defs.families.entry(family).or_default().insert(0, key);
     }
     defs
 }

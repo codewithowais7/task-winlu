@@ -1,6 +1,6 @@
 //! Settings page.
 
-use super::theme::{ACCENTS, Palette};
+use super::theme::{ACCENTS, Palette, strong};
 use super::{State, format as f, widgets};
 use crate::config::Theme;
 use crate::platform;
@@ -24,12 +24,12 @@ fn row(ui: &mut Ui, p: &Palette, title: &str, note: &str, control: impl FnOnce(&
 }
 
 fn group(ui: &mut Ui, p: &Palette, title: &str, body: impl FnOnce(&mut Ui)) {
-    ui.label(RichText::new(title).size(12.0).color(p.muted));
+    ui.label(RichText::new(title).font(strong(13.5)).color(p.text));
     widgets::card(p).show(ui, |ui| {
         ui.set_width(ui.available_width());
         body(ui);
     });
-    ui.add_space(10.0);
+    ui.add_space(12.0);
 }
 
 /// The Wayland protocol has no way for a program to keep itself on top.

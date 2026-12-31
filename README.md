@@ -12,9 +12,9 @@ A native task manager for Windows 10/11 and Ubuntu, written in Rust with egui. N
 
 | Page | Status | What you get |
 |---|---|---|
-| Processes | Done | Apps, tree or list view, search, sorting, usage tint. End task, force kill, end tree, suspend, priority, CPU affinity, file location, properties |
+| Processes | Done | Total CPU, memory, disk, network and GPU use with a 60-second trend above the columns. Real program icons, apps, tree or list view, search, sorting. End task, force kill, end tree, suspend, priority, CPU affinity, file location, properties |
 | Performance | Done | CPU (overall and per core), memory, disks, network and GPU, from 60 seconds to 24 hours. Zoom, pan, hover values, CSV/JSON export |
-| Startup apps | Done | Turn programs on or off without deleting their entry |
+| Startup apps | Done | Turn programs on or off without deleting their entry, with program icons |
 | Services | Done | Start, stop, restart, enable and disable (systemd or Windows services) |
 | Users | Done | Usage per signed-in user, expandable to processes |
 | Details | Done | Every process in one plain table, with export |
@@ -113,9 +113,9 @@ Windows 11 Home (build 26300), the same computer, about 325 processes, updating 
 | Processes page open | 0.03–0.06% | 0.8–1.4% | 112–127 MB |
 | Performance page open | 0.03–0.07% | 0.6–1.8% | 113–127 MB |
 | Started in the tray, window never opened | 0.01% | 0.2% | 32 MB |
-| Hidden in the tray after the window was open | 0.00–0.01% | 0.0–0.3% | 95–120 MB |
+| Hidden in the tray after the window was open | 0.00–0.01% | 0.0–0.3% | 95–131 MB |
 
-The Windows program is 7.1 MB. After the window has been open once, the graphics driver stays loaded, so **on Windows the 40 MB goal is met only until the window is first opened.**
+The Windows program is 7.2 MB. After the window has been open once, the graphics driver stays loaded, so **on Windows the 40 MB goal is met only until the window is first opened.**
 
 ## Limits
 
@@ -124,6 +124,8 @@ The Windows program is 7.1 MB. After the window has been open once, the graphics
 - **System processes on Windows** show "–" for user and path unless Taskdeck runs as administrator.
 - **Per-process network** counts TCP only. Windows shows it to administrators only; Linux shows other users' processes to root only.
 - **Per-process disk on Windows** includes all reads and writes, such as pipes, because Windows does not separate them.
+- **Program icons on Linux** come from the PNG files of the icon theme. A program that ships only an SVG icon gets a plain symbol.
+- **The new design on Ubuntu** passes the linter from Windows, but has not been looked at on a real Ubuntu desktop yet.
 - **Intel GPUs on Linux** do not report utilization to normal users.
 - **Always on top** is not possible for a program on Wayland. Use the window's title bar menu.
 - **The tray on GNOME** needs the AppIndicator extension, which Ubuntu includes.
@@ -135,7 +137,7 @@ src/platform/    system calls, behind the traits in mod.rs (linux/ and windows/)
 src/telemetry/   data model, 24-hour history, background threads
 src/ui/          the pages
 scripts/         build and install scripts
-packaging/       Linux app menu entry and icon
+packaging/       app icons and the Linux app menu entry
 .github/         CI and issue templates
 ```
 
@@ -147,7 +149,8 @@ Settings are in `~/.config/taskdeck` or `%APPDATA%\Taskdeck\config`. History is 
 
 - [x] Test and fix on a real Windows 11 computer
 - [ ] Planned: test on Windows 10
-- [ ] Planned: icon inside the Windows `.exe`
+- [x] Icon inside the Windows `.exe`
+- [ ] Planned: check the new design on a real Ubuntu desktop
 - [ ] Planned: `.deb` package and Windows installer
 - [ ] Planned: lower memory use while the window is open
 

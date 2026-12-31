@@ -127,7 +127,7 @@ The Windows program is 7.3 MB. After the window has been open once, the graphics
 - **Per-process network** counts TCP only. Windows shows it to administrators only; Linux shows other users' processes to root only.
 - **Per-process disk on Windows** includes all reads and writes, such as pipes, because Windows does not separate them.
 - **Program icons on Linux** come from the PNG files of the icon theme. A program that ships only an SVG icon gets a plain symbol.
-- **The new design on Ubuntu** was checked on Ubuntu 26.04 with GNOME 50 on Wayland, in a virtual machine without a real screen and with simulated mouse and touchpad input. Nobody has tried it with a real touchpad there yet.
+- **The new design on Ubuntu** was checked on Ubuntu 26.04 with GNOME 50 on Wayland: every page in a virtual machine with simulated mouse and touchpad input, and scrolling in the Processes page on one laptop with a real touchpad and a 165 Hz screen.
 - **Less motion:** the app leaves out its movements when "Animation effects" is off in the Windows settings. This is covered by a unit test only. On Linux the app does not read such a setting yet.
 - **Intel GPUs on Linux** do not report utilization to normal users.
 - **Always on top** is not possible for a program on Wayland. Use the window's title bar menu.
@@ -154,7 +154,7 @@ Settings are in `~/.config/taskdeck` or `%APPDATA%\Taskdeck\config`. History is 
 - [ ] Planned: test on Windows 10
 - [x] Icon inside the Windows `.exe`
 - [x] Check the new design on an Ubuntu 26.04 desktop in a virtual machine
-- [ ] Planned: try it on a real Ubuntu computer with a touchpad
+- [x] Try it on a real Ubuntu computer with a touchpad
 - [ ] Planned: less motion on Linux when the desktop asks for it
 - [ ] Planned: `.deb` package and Windows installer
 - [ ] Planned: lower memory use while the window is open

@@ -96,7 +96,7 @@ None. Taskdeck has no keys, accounts or servers, so there is no `.env` file to s
 
 ### Ubuntu
 
-Ubuntu 26.04, GNOME on Wayland, Core i7-14650HX (24 threads), RTX 4060, about 500 processes, updating every second. Ranges are from two runs of 8 to 12 seconds per row.
+Ubuntu 26.04, GNOME on Wayland, Core i7-14650HX (24 threads), RTX 4060, about 500 processes, updating every second. Ranges are from two runs of 8 to 12 seconds per row, made before the redesign.
 
 | | CPU, whole machine | CPU, one core | Private memory |
 |---|---|---|---|
@@ -104,7 +104,7 @@ Ubuntu 26.04, GNOME on Wayland, Core i7-14650HX (24 threads), RTX 4060, about 50
 | Performance page open | 0.08–0.21% | 2–5% | 143–146 MB |
 | Hidden in the tray | 0.02% | 0.5% | 34–36 MB |
 
-The Linux program is 13.8 MB. **The 40 MB memory goal is met only in the tray.** With a window open, about 50 MB is allocated memory and about 90 MB is code from the graphics driver, which every OpenGL program loads.
+The Linux program is 13.7 MB. **The 40 MB memory goal is met only in the tray.** With a window open, about 50 MB is allocated memory and about 90 MB is code from the graphics driver, which every OpenGL program loads.
 
 ### Windows
 
@@ -127,8 +127,8 @@ The Windows program is 7.3 MB. After the window has been open once, the graphics
 - **Per-process network** counts TCP only. Windows shows it to administrators only; Linux shows other users' processes to root only.
 - **Per-process disk on Windows** includes all reads and writes, such as pipes, because Windows does not separate them.
 - **Program icons on Linux** come from the PNG files of the icon theme. A program that ships only an SVG icon gets a plain symbol.
-- **The new design on Ubuntu** passes the linter from Windows, but has not been looked at on a real Ubuntu desktop yet. That includes the stretching lists.
-- **Less motion on Windows:** the app leaves out its movements when "Animation effects" is off in the Windows settings. This is covered by a unit test only.
+- **The new design on Ubuntu** was checked on Ubuntu 26.04 with GNOME 50 on Wayland, in a virtual machine without a real screen and with simulated mouse and touchpad input. Nobody has tried it with a real touchpad there yet.
+- **Less motion:** the app leaves out its movements when "Animation effects" is off in the Windows settings. This is covered by a unit test only. On Linux the app does not read such a setting yet.
 - **Intel GPUs on Linux** do not report utilization to normal users.
 - **Always on top** is not possible for a program on Wayland. Use the window's title bar menu.
 - **The tray on GNOME** needs the AppIndicator extension, which Ubuntu includes.
@@ -153,7 +153,9 @@ Settings are in `~/.config/taskdeck` or `%APPDATA%\Taskdeck\config`. History is 
 - [x] Test and fix on a real Windows 11 computer
 - [ ] Planned: test on Windows 10
 - [x] Icon inside the Windows `.exe`
-- [ ] Planned: check the new design on a real Ubuntu desktop
+- [x] Check the new design on an Ubuntu 26.04 desktop in a virtual machine
+- [ ] Planned: try it on a real Ubuntu computer with a touchpad
+- [ ] Planned: less motion on Linux when the desktop asks for it
 - [ ] Planned: `.deb` package and Windows installer
 - [ ] Planned: lower memory use while the window is open
 

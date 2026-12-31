@@ -294,8 +294,7 @@ impl StartupSource {
     }
     pub fn label(self) -> &'static str {
         match self {
-            Self::UserAutostart => "Autostart entry",
-            Self::SystemAutostart => "System autostart entry",
+            Self::UserAutostart | Self::SystemAutostart => "Autostart entry",
             Self::UserUnit => "systemd user unit",
             Self::UserRun | Self::MachineRun => "Registry",
             Self::MachineRun32 => "Registry (32-bit)",

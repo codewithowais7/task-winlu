@@ -63,7 +63,7 @@ impl Thumbs {
             }
         };
         if let Err(e) = std::thread::Builder::new().name("icons".into()).stack_size(1024 * 1024).spawn(work) {
-            eprintln!("taskdeck: cannot start icons thread: {e}");
+            eprintln!("taskwinlu: cannot start icons thread: {e}");
         }
         Self { ask, found, known: HashMap::new() }
     }

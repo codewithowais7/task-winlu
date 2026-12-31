@@ -54,7 +54,7 @@ mod tests {
 
     #[test]
     fn prefers_the_desktop_theme_and_a_good_size() {
-        let root = std::env::temp_dir().join(format!("taskdeck-icons-{}", std::process::id()));
+        let root = std::env::temp_dir().join(format!("taskwinlu-icons-{}", std::process::id()));
         let put = |p: &str| {
             let f = root.join(p);
             std::fs::create_dir_all(f.parent().unwrap()).unwrap();

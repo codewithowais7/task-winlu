@@ -24,7 +24,7 @@ body:
   - type: input
     id: version
     attributes:
-      label: Taskdeck version
+      label: Task Winlu version
       description: Shown in Settings
     validations:
       required: true

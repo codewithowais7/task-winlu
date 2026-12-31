@@ -99,7 +99,7 @@ mod tests {
 
     #[test]
     fn the_app_icon_is_a_valid_picture() {
-        let p = Picture::decode(include_bytes!("../../packaging/taskdeck.png")).unwrap();
+        let p = Picture::decode(include_bytes!("../../packaging/taskwinlu.png")).unwrap();
         assert_eq!((p.width, p.height), (KEEP, KEEP));
         assert!(p.rgba.chunks(4).any(|p| p[3] == 255));
     }

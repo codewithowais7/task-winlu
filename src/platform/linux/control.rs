@@ -4,6 +4,7 @@ use super::desktop::parse_entry;
 use super::{file_name, list, pids, read, stat_of};
 use crate::platform::Control;
 use crate::telemetry::model::*;
+use crate::telemetry::update;
 use std::collections::HashMap;
 use std::io;
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
@@ -51,6 +52,7 @@ impl Control for LinuxControl {
                 })?;
             }
             Action::OpenLocation(path) => open_location(path)?,
+            Action::GetUpdate => super::open_page(update::PAGE)?,
             Action::Startup(item, on) => set_startup(item, *on)?,
             Action::Service { id, user, op } => systemctl(*user, *op, id)?,
         }
@@ -544,7 +546,7 @@ mod tests {
 
     #[test]
     fn system_autostart_is_overridden_not_edited() {
-        let base = std::env::temp_dir().join(format!("taskdeck-test-{}", std::process::id()));
+        let base = std::env::temp_dir().join(format!("taskwinlu-test-{}", std::process::id()));
         let (sys, user) = (base.join("sys"), base.join("user"));
         std::fs::create_dir_all(&sys).unwrap();
         let text = "[Desktop Entry]\nName=Agent\nExec=agent\n[Desktop Action a]\nName=x\n";

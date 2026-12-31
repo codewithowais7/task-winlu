@@ -11,7 +11,7 @@
 
    GitHub checks and builds everything again. After about 15 minutes there is a **draft** with the `.exe`, the `.deb` and their checksums on the Releases page. Nobody else can see it.
 4. Download both files from the draft and open the app from each of them.
-5. Publish the draft.
+5. Publish the draft. From then on, everybody with an older version sees a notice in the app. It goes by the release that GitHub calls "Latest", so a pre-release tells nobody.
 
 If something is wrong with the draft, delete it and its tag (`git push --delete origin v0.1.0 && git tag -d v0.1.0`), fix the problem and start again at step 2. Never change a release that is published. Make a new version instead.
 
@@ -26,10 +26,10 @@ On both systems:
 - [ ] Go to another window with Alt+Tab and come back, without touching the mouse. The wheel and a click work at once.
 - [ ] **Performance:** open every item, look at 24 hours, point at a spike, export a file.
 - [ ] **Startup** and **Services:** switch something harmless off and on again.
-- [ ] **Settings:** the light theme, a size of 150%, and the licences.
+- [ ] **Settings:** the light theme, a size of 150%, and the licences. "Tell me about new versions" does not say that GitHub could not be asked. (It does as long as no release is published.)
 - [ ] Turn on the tray and close the window. The icon brings it back.
-- [ ] Open Taskdeck a second time, with the window open and with the window hidden. The same window is shown, and there is still one icon. On GNOME, a notice may say first that Taskdeck is ready.
+- [ ] Open Task Winlu a second time, with the window open and with the window hidden. The same window is shown, and there is still one icon. On GNOME, a notice may say first that Task Winlu is ready.
 - [ ] Sign out and in again. The charts still show the time before.
 - [ ] Turn off animations in the settings of the system. Nothing slides any more.
 
-On Ubuntu also: install the package, open Taskdeck from the app menu, and remove the package again.
+On Ubuntu also: install the package, open Task Winlu from the app menu, and remove the package again.

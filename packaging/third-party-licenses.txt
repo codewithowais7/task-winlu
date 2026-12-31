@@ -1,4 +1,4 @@
-Taskdeck is built from the work of many people. These are the licences of what is part of it.
+Task Winlu is built from the work of many people. These are the licences of what is part of it.
 
 The source code of a library is at https://crates.io/crates/NAME/VERSION, the one of Rust at
 https://github.com/rust-lang/rust, and the one of Inter at https://github.com/rsms/inter.
@@ -6635,7 +6635,7 @@ the Rust standard library
 COPYRIGHT
 ================================================================================
 
-The Rust standard library is available under the Apache License 2.0 or the MIT license. Taskdeck
+The Rust standard library is available under the Apache License 2.0 or the MIT license. Task Winlu
 uses it under the MIT license. Copyright (c) The Rust Project Developers
 (see https://thanks.rust-lang.org).
 

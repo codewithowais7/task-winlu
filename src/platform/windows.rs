@@ -11,12 +11,14 @@ mod pdh;
 mod pointer;
 mod registry;
 mod sockets;
+mod web;
 
 pub use end::watch_end;
 pub use first::first_copy;
 pub use fit::fit;
 pub use icon::{icon, icon_key};
 pub use pointer::event_loop;
+pub use web::{fetch, open_page};
 
 use super::{Collector, Control, GpuProbe, Wishes};
 use crate::telemetry::model::{Action, ActionError};
@@ -72,7 +74,7 @@ pub fn is_admin() -> bool {
     }
 }
 
-/// Lets an elevated Taskdeck manage processes of other accounts, like Task Manager does.
+/// Lets an elevated Task Winlu manage processes of other accounts, like Task Manager does.
 fn enable_debug_privilege() {
     // SAFETY: the token handle is owned here and all pointers are to live locals.
     unsafe {
@@ -138,7 +140,7 @@ pub fn title_bar(window: &impl HasWindowHandle, back: [u8; 3], text: [u8; 3]) {
 /// Shows a message for when there is no window, and waits until the user has read it. Windows does
 /// not show anywhere what a program writes to stderr.
 pub fn complain(text: &str) {
-    complain_as("Taskdeck", text);
+    complain_as("Task Winlu", text);
 }
 
 fn complain_as(title: &str, text: &str) {
@@ -223,7 +225,7 @@ mod tests {
 
     #[test]
     fn a_complaint_stays_until_the_user_has_read_it() {
-        let title = format!("Taskdeck test {}", std::process::id());
+        let title = format!("Task Winlu test {}", std::process::id());
         let box_title = wide(&title);
         let reader = std::thread::spawn(move || complain_as(&title, "no OpenGL \u{2013} sorry"));
         let start = Instant::now();

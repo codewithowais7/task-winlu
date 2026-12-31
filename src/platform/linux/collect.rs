@@ -391,7 +391,7 @@ fn parse_io(s: &str) -> Option<(u64, u64)> {
     Some((get("read_bytes:")?, get("write_bytes:")?))
 }
 
-/// When the computer was started. The clock can be set while Taskdeck runs, but a few hundredths
+/// When the computer was started. The clock can be set while Task Winlu runs, but a few hundredths
 /// of a second of noise must not move the start times of all programs.
 fn boot_time(before: f64, now: f64, uptime: f64) -> f64 {
     let boot = now - uptime;

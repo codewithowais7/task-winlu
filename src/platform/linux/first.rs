@@ -1,18 +1,18 @@
-//! One Taskdeck per user. A lock tells who was first, and a socket lets a later start call it.
+//! One Task Winlu per user. A lock tells who was first, and a socket lets a later start call it.
 
 use std::fs::{File, TryLockError};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::Path;
 use std::time::Duration;
 
-/// Rings when Taskdeck is started again. Empty where the system has no place for it.
+/// Rings when Task Winlu is started again. Empty where the system has no place for it.
 pub struct Bell(Option<(File, UnixListener)>);
 
-/// `None` when Taskdeck is already open. That one has been called and shows its window.
+/// `None` when Task Winlu is already open. That one has been called and shows its window.
 pub fn first_copy() -> Option<Bell> {
     // Only this user can enter this folder, and it is emptied at the end of the session.
     let Some(dir) = std::env::var_os("XDG_RUNTIME_DIR") else { return Some(Bell(None)) };
-    open(Path::new(&dir), if super::is_admin() { "taskdeck-admin" } else { "taskdeck" })
+    open(Path::new(&dir), if super::is_admin() { "taskwinlu-admin" } else { "taskwinlu" })
 }
 
 fn open(dir: &Path, name: &str) -> Option<Bell> {
@@ -39,7 +39,7 @@ fn open(dir: &Path, name: &str) -> Option<Bell> {
 }
 
 impl Bell {
-    /// Runs `answer` each time Taskdeck is started again.
+    /// Runs `answer` each time Task Winlu is started again.
     pub fn listen(self, answer: impl Fn() + Send + 'static) {
         let Some((lock, bell)) = self.0 else { return };
         std::thread::spawn(move || {
@@ -62,7 +62,7 @@ mod tests {
     use std::time::Duration;
 
     fn folder(name: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("taskdeck-{name}-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("taskwinlu-{name}-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         dir
     }

@@ -4,6 +4,7 @@ use super::registry::Key;
 use super::{Handle, error, from_ptr, last_error, message, narrow, wide};
 use crate::platform::Control;
 use crate::telemetry::model::*;
+use crate::telemetry::update;
 use std::os::windows::process::CommandExt;
 use std::path::PathBuf;
 use std::time::Duration;
@@ -79,6 +80,7 @@ impl Control for WindowsControl {
                     .spawn()
                     .map_err(|e| ActionError::Other(e.to_string()))?;
             }
+            Action::GetUpdate => super::open_page(update::PAGE)?,
             Action::Startup(item, on) => set_startup(item, *on)?,
             Action::Service { id, op, .. } => service(id, *op)?,
         }
@@ -125,7 +127,7 @@ impl Control for WindowsControl {
                     }
                 }
             }
-            Err(_) => d.env_note = Some("Run Taskdeck as administrator to read this process.".into()),
+            Err(_) => d.env_note = Some("Run Task Winlu as administrator to read this process.".into()),
         }
         Ok(d)
     }
@@ -588,7 +590,7 @@ mod tests {
     #[test]
     fn startup_switch_round_trips() {
         let item = StartupItem {
-            id: "TaskdeckTest".into(),
+            id: "TaskWinluTest".into(),
             name: String::new(),
             command: String::new(),
             source: StartupSource::UserRun,

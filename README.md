@@ -1,9 +1,9 @@
-# Taskdeck
+# Task Winlu
 
-[![Checks](https://github.com/codewithowais7/taskdeck/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/codewithowais7/taskdeck/actions/workflows/ci.yml)
+[![Checks](https://github.com/codewithowais7/task-winlu/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/codewithowais7/task-winlu/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
-A task manager for Windows and Ubuntu that remembers the last 24 hours. It is a small native program, written in Rust. There is no browser engine in it, no account, and it sends nothing anywhere. When the system does not report a value, you see "–" and not a made-up number.
+A task manager for Windows and Ubuntu that remembers the last 24 hours. It is a small native program, written in Rust. There is no browser engine in it, no account, and nothing about you or your computer leaves it. When the system does not report a value, you see "–" and not a made-up number.
 
 <picture>
   <source media="(prefers-color-scheme: light)" srcset="docs/processes-light.png">
@@ -12,26 +12,28 @@ A task manager for Windows and Ubuntu that remembers the last 24 hours. It is a 
 
 ## Install
 
-Download the newest version from the [Releases page](https://github.com/codewithowais7/taskdeck/releases/latest). It is for computers with a 64-bit Intel or AMD processor.
+Download the newest version from the [Releases page](https://github.com/codewithowais7/task-winlu/releases/latest). It is for computers with a 64-bit Intel or AMD processor.
 
-**Windows 11:** open `taskdeck_…_windows.exe`. There is nothing to install. The file is not signed, so Windows may warn at first: choose **More info**, then **Run anyway**.
+**Windows 11:** open `taskwinlu_…_windows.exe`. There is nothing to install. The file is not signed, so Windows may warn at first: choose **More info**, then **Run anyway**.
 
 **Ubuntu 22.04 or newer:** open a terminal in the folder with the download and run
 
 ```sh
-sudo apt install ./taskdeck_*_amd64.deb
+sudo apt install ./taskwinlu_*_amd64.deb
 ```
 
-Then open Taskdeck from the app menu. `sudo apt remove taskdeck` removes it again.
+Then open Task Winlu from the app menu. `sudo apt remove taskwinlu` removes it again.
 
 On other systems, [build it yourself](#build-it-yourself).
+
+**New versions:** when there is one, Task Winlu says so in the corner of the window, and **Download** opens the page above. To find out, it asks GitHub for the number of the latest version, at the start and then once a day. As with every visit to a website, GitHub sees your internet address, but the app adds nothing about you or your computer. It downloads and installs nothing by itself. Turn it off under **Settings → About**. On Ubuntu it needs `curl` or `wget`.
 
 ## What makes it different
 
 - **Colour only means load.** The window is grey. A part of the computer turns pale yellow, amber and then red as it gets busier, so the cause of a slow computer stands out.
 - **Lists stretch like a rubber band** when you scroll past their end, with a touchpad and with a mouse wheel, and spring back.
 - **"What caused that spike?"** Hover a CPU, memory or disk chart, even hours later, to see the busiest programs around that moment.
-- **24 hours of history** that survives a restart. Periods when Taskdeck was not running stay visibly empty.
+- **24 hours of history** that survives a restart. Periods when Task Winlu was not running stay visibly empty.
 - **It cannot kill the wrong process.** Processes are identified by ID and start time, so a reused ID is refused.
 - **Admin rights for one action at a time.** You are asked (UAC or polkit) only when an action needs it. The app itself stays unprivileged.
 - **It lets a laptop GPU sleep** instead of waking it to measure it.
@@ -52,25 +54,25 @@ On other systems, [build it yourself](#build-it-yourself).
 | Services | Start, stop, restart, enable and disable (systemd or Windows services) |
 | Users | Usage per signed-in user, expandable to processes |
 | Details | Every process in one plain table, with export |
-| Settings | Theme, accent colour, size, tray, history |
+| Settings | Theme, accent colour, size, tray, history, notice of new versions |
 
 **Keys:** `Ctrl+F` search, `Del` end task, `Space` pause, `1`–`7` pages, arrows move, `Enter` properties, `Esc` back. In a chart: drag to move, `Ctrl`+wheel to zoom, double-click to reset.
 
-Settings are in `~/.config/taskdeck` or `%APPDATA%\Taskdeck\config`. History is in `~/.local/share/taskdeck` or `%LOCALAPPDATA%\Taskdeck\data`.
+Settings are in `~/.config/taskwinlu` or `%APPDATA%\Task Winlu\config`. History is in `~/.local/share/taskwinlu` or `%LOCALAPPDATA%\Task Winlu\data`.
 
 ## Limits
 
 - **Windows** was tested on one Windows 11 laptop with an Intel processor and an NVIDIA GPU, as a standard user and with administrator rights. A script has also used it on Windows Server 2025, with screens from 1366×768 to 1920×1080 and a display scaling of up to 175%. Not tested: Windows 10, other GPUs, several signed-in users, and whether the laptop's GPU really stays asleep.
 - **Ubuntu** was tested on the same laptop with Ubuntu 26.04 and GNOME 50 on Wayland. On 22.04 and 24.04, CI installs the package and opens the window, but nobody has tried the pages by hand there. Other desktops, such as KDE, and AMD GPUs are not tested.
 - **CPU temperature on Windows** is shown as "–". Windows has no reliable source for it without a driver.
-- **System processes on Windows** show "–" for user and path unless Taskdeck runs as administrator.
+- **System processes on Windows** show "–" for user and path unless Task Winlu runs as administrator.
 - **Per-process network** counts TCP only. Windows shows it to administrators only; Linux shows other users' processes to root only.
 - **Per-process disk on Windows** includes all reads and writes, such as pipes, because Windows does not separate them.
 - **Intel GPUs on Linux** do not report utilization to normal users.
 - **Program icons on Linux** come from the PNG files of the icon theme. A program that ships only an SVG icon gets a plain symbol.
-- **On Wayland** a program cannot keep its window on top, and it cannot bring it to the front. Use the menu of the title bar for the first. When you open Taskdeck again while it is minimized or behind other windows, GNOME shows the notice "Taskdeck is ready". Click on it.
+- **On Wayland** a program cannot keep its window on top, and it cannot bring it to the front. Use the menu of the title bar for the first. When you open Task Winlu again while it is minimized or behind other windows, GNOME shows the notice "Task Winlu is ready". Click on it.
 - **The tray on GNOME** needs the AppIndicator extension, which Ubuntu includes.
-- **Less motion:** Taskdeck leaves out its movements when "Animation effects" is off in the Windows settings, or when a Linux desktop asks for it, such as with "Reduced Motion" in the accessibility settings of GNOME. A change counts once you come back to the window. Lists still follow your fingers and run out after a flick.
+- **Less motion:** Task Winlu leaves out its movements when "Animation effects" is off in the Windows settings, or when a Linux desktop asks for it, such as with "Reduced Motion" in the accessibility settings of GNOME. A change counts once you come back to the window. Lists still follow your fingers and run out after a flick.
 
 ## Measured
 
@@ -101,7 +103,7 @@ After the window has been open once, Windows keeps the graphics driver loaded, s
 
 ## Build it yourself
 
-Taskdeck is written in Rust (1.95 or newer) with [egui](https://github.com/emilk/egui) and OpenGL. It reads `/proc`, `/sys` and systemd on Linux, the Win32 API on Windows, and NVML for NVIDIA GPUs.
+Task Winlu is written in Rust (1.95 or newer) with [egui](https://github.com/emilk/egui) and OpenGL. It reads `/proc`, `/sys` and systemd on Linux, the Win32 API on Windows, and NVML for NVIDIA GPUs.
 
 ### Setup on Windows
 
@@ -111,12 +113,12 @@ Taskdeck is written in Rust (1.95 or newer) with [egui](https://github.com/emilk
 4. Clone and run:
 
 ```powershell
-git clone https://github.com/codewithowais7/taskdeck.git
-cd taskdeck
+git clone https://github.com/codewithowais7/task-winlu.git
+cd task-winlu
 cargo run --release
 ```
 
-To check, test and build `dist\windows\taskdeck.exe`, one file with nothing to install:
+To check, test and build `dist\windows\taskwinlu.exe`, one file with nothing to install:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File scripts\build-windows.ps1
@@ -132,12 +134,12 @@ curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
 Open a new terminal, then clone and run:
 
 ```sh
-git clone https://github.com/codewithowais7/taskdeck.git
-cd taskdeck
+git clone https://github.com/codewithowais7/task-winlu.git
+cd task-winlu
 cargo run --release
 ```
 
-`scripts/build-linux.sh` checks, tests and builds `dist/linux/taskdeck`. With `--install` it also adds that to your app menu, and with `--deb` it makes a package for the whole computer. A package works on the Ubuntu it was built on and on newer ones. Use one of the two: with both, the app menu keeps opening the copy from `--install`, until `scripts/install-linux.sh --remove`.
+`scripts/build-linux.sh` checks, tests and builds `dist/linux/taskwinlu`. With `--install` it also adds that to your app menu, and with `--deb` it makes a package for the whole computer. A package works on the Ubuntu it was built on and on newer ones. Use one of the two: with both, the app menu keeps opening the copy from `--install`, until `scripts/install-linux.sh --remove`.
 
 ### Commands
 

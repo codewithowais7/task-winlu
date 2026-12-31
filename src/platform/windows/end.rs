@@ -1,5 +1,5 @@
 //! The end of the session. Windows tells only windows when the user signs out or shuts down, so
-//! this adds a hidden one, which is also there while Taskdeck is in the tray.
+//! this adds a hidden one, which is also there while Task Winlu is in the tray.
 
 use super::super::finish;
 use super::*;
@@ -14,7 +14,7 @@ pub fn watch_end() {
 fn hidden_window() -> Option<isize> {
     let (ready, window) = std::sync::mpsc::sync_channel(1);
     std::thread::spawn(move || {
-        let class = wide("TaskdeckSession");
+        let class = wide("TaskWinluSession");
         let none = std::ptr::null_mut();
         // SAFETY: the names outlive the calls, and the window lives on this thread.
         unsafe {

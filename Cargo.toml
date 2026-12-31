@@ -1,12 +1,12 @@
 [package]
-name = "taskdeck"
+name = "taskwinlu"
 version = "0.1.0"
 edition = "2024"
 rust-version = "1.95"
 description = "Lightweight native task manager for Windows and Linux with 24 hours of history"
 license = "MIT"
 readme = "README.md"
-repository = "https://github.com/codewithowais7/taskdeck"
+repository = "https://github.com/codewithowais7/task-winlu"
 keywords = ["task-manager", "system-monitor", "process", "egui"]
 categories = ["gui", "visualization"]
 
@@ -38,7 +38,8 @@ windows-sys = { version = "0.61", features = [
   "Win32_System_Performance", "Win32_System_Power", "Win32_System_Registry", "Win32_System_Services",
   "Win32_System_RemoteDesktop", "Win32_System_IO", "Win32_System_Ioctl", "Win32_System_LibraryLoader",
   "Win32_System_Diagnostics_Debug", "Win32_System_Diagnostics_ToolHelp", "Win32_System_Memory",
-  "Win32_NetworkManagement_IpHelper", "Win32_NetworkManagement_Ndis", "Win32_Networking_WinSock",
+  "Win32_NetworkManagement_IpHelper", "Win32_NetworkManagement_Ndis", "Win32_Networking_WinHttp",
+  "Win32_Networking_WinSock",
   "Win32_System_WindowsProgramming", "Win32_Graphics_Dwm", "Win32_System_Com", "Win32_System_Time",
   "Win32_UI_WindowsAndMessaging", "Win32_UI_Controls", "Win32_UI_Shell", "Win32_Graphics_Gdi",
 ] }

@@ -4,6 +4,7 @@ use super::theme::{ACCENTS, BODY, EDGE, PAD, Palette, strong};
 use super::{Dialog, State, format as f, native_wayland, scroll, widgets};
 use crate::config::Theme;
 use crate::platform;
+use crate::telemetry::model::Action;
 use eframe::egui::{self, Align, RichText, Sense, Stroke, Ui, vec2};
 
 fn row(ui: &mut Ui, p: &Palette, title: &str, note: &str, control: impl FnOnce(&mut Ui)) {
@@ -92,7 +93,7 @@ pub fn show(ui: &mut Ui, p: &Palette, st: &mut State) {
                 group(ui, p, "Behaviour", |ui| {
                     let blocked = native_wayland();
                     let note = if blocked {
-                        "Wayland does not let programs do this. Use the title bar menu, or start Taskdeck with WAYLAND_DISPLAY= to use X11."
+                        "Wayland does not let programs do this. Use the title bar menu, or start Task Winlu with WAYLAND_DISPLAY= to use X11."
                     } else {
                         ""
                     };
@@ -129,8 +130,23 @@ pub fn show(ui: &mut Ui, p: &Palette, st: &mut State) {
                 });
 
                 group(ui, p, "About", |ui| {
-                    row(ui, p, concat!("Taskdeck ", env!("CARGO_PKG_VERSION")), &st.snap.os, |ui| {
+                    if let Some(newest) = &st.updates.newest {
+                        row(ui, p, &format!("Task Winlu {newest} is available"), "", |ui| {
+                            if widgets::main_button(ui, p, "Download").clicked() {
+                                st.act([Action::GetUpdate]);
+                            }
+                        });
+                    }
+                    row(ui, p, concat!("Task Winlu ", env!("CARGO_PKG_VERSION")), &st.snap.os, |ui| {
                         ui.label(RichText::new(if platform::is_admin() { "Administrator" } else { "Standard rights" }).color(p.muted));
+                    });
+                    let note = if st.cfg.updates && st.updates.failed {
+                        "GitHub could not be asked. The next try is in an hour."
+                    } else {
+                        "Asks GitHub at the start and then once a day. It downloads nothing by itself."
+                    };
+                    row(ui, p, "Tell me about new versions", note, |ui| {
+                        switch(ui, &mut st.cfg.updates, "Tell me about new versions");
                     });
                     let keys = "Ctrl+F search, Del end task, Space pause, 1\u{2013}7 pages, arrows move, Enter properties, Esc back";
                     row(ui, p, "Shortcuts", keys, |_| {});

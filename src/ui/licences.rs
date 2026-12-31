@@ -1,10 +1,10 @@
-//! The licences of Taskdeck and of everything that is part of it.
+//! The licences of Task Winlu and of everything that is part of it.
 
 use super::scroll;
 use super::theme::Palette;
 use eframe::egui::{Label, RichText, ScrollArea, TextStyle, Ui};
 
-/// Taskdeck's own licence, then those of the libraries.
+/// Task Winlu's own licence, then those of the libraries.
 const TEXT: &str = concat!(include_str!("../../LICENSE"), "\n", include_str!("../../packaging/third-party-licenses.txt"));
 
 /// Room for the longest line and the scroll bar.
@@ -60,7 +60,7 @@ mod tests {
     #[test]
     fn every_licence_can_be_read() {
         let first = seen(0.0);
-        assert!(first.iter().any(|l| l.contains("Mohammad Owais")), "Taskdeck's own comes first: {first:?}");
+        assert!(first.iter().any(|l| l.contains("Mohammad Owais")), "Task Winlu's own comes first: {first:?}");
         assert!(first.len() < 60, "lays out {} lines, not only the ones on screen", first.len());
         let last = seen(-1e6);
         assert_eq!(last.last().map(String::as_str), TEXT.trim_end().lines().last());

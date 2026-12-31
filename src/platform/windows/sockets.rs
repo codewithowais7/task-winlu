@@ -18,7 +18,7 @@ impl Sockets {
         let mut out: HashMap<u32, u64> = HashMap::new();
         for (row, pid, v6) in connections() {
             let Some(total) = traffic(&row, v6) else { continue };
-            // Counting starts when Taskdeck first sees the connection.
+            // Counting starts when Task Winlu first sees the connection.
             let before = self.totals.get(&row).copied().unwrap_or(total);
             *out.entry(pid).or_default() += total.saturating_sub(before);
             now.insert(row, total);

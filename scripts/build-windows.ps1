@@ -1,4 +1,4 @@
-# Checks, tests and builds Taskdeck. Usage: powershell -ExecutionPolicy Bypass -File scripts\build-windows.ps1
+# Checks, tests and builds Task Winlu. Usage: powershell -ExecutionPolicy Bypass -File scripts\build-windows.ps1
 $ErrorActionPreference = 'Stop'
 Set-Location (Split-Path $PSScriptRoot)
 
@@ -15,6 +15,6 @@ Step @('clippy', '--all-targets', '--target', $target, '--', '-D', 'warnings')
 Step @('test', '--target', $target)
 Step @('build', '--release', '--target', $target)
 New-Item -ItemType Directory -Force dist\windows | Out-Null
-Copy-Item "target\$target\release\taskdeck.exe" dist\windows\taskdeck.exe
-$size = (Get-Item dist\windows\taskdeck.exe).Length / 1MB
-Write-Host ("Built dist\windows\taskdeck.exe ({0:N1} MB)" -f $size)
+Copy-Item "target\$target\release\taskwinlu.exe" dist\windows\taskwinlu.exe
+$size = (Get-Item dist\windows\taskwinlu.exe).Length / 1MB
+Write-Host ("Built dist\windows\taskwinlu.exe ({0:N1} MB)" -f $size)

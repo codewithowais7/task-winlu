@@ -9,7 +9,7 @@ mod ui;
 use config::Config;
 use eframe::egui;
 use telemetry::engine::Engine;
-use tray::TrayEvent;
+use tray::Call;
 use ui::{App, Exit, State};
 
 const HELP: &str = "Taskdeck: a lightweight task manager
@@ -57,18 +57,17 @@ fn icon() -> egui::IconData {
 }
 
 fn window() -> eframe::Result {
+    let Some(bell) = platform::first_copy() else { return Ok(()) };
     let cfg = Config::load();
     let hidden = cfg.start_minimized;
     let mut st = State::new(Engine::start(cfg.interval_ms, cfg.persist_history), cfg);
+    bell.listen(st.show_from_outside());
     if hidden && st.tray.is_some() {
         st.exit = Exit::Tray;
         st.engine.attach(None);
     }
     loop {
-        if st.exit == Exit::Tray
-            && let Some(t) = &st.tray
-            && t.wait() == TrayEvent::Quit
-        {
+        if st.exit == Exit::Tray && tray::wait(&st.calls) == Call::Quit {
             break;
         }
         // Hiding destroys the window completely. That frees its GPU memory, and it is

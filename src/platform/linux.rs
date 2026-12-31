@@ -3,10 +3,12 @@
 mod collect;
 mod control;
 mod desktop;
+mod first;
 mod gpu;
 mod icon;
 mod sockets;
 
+pub use first::first_copy;
 pub use icon::{icon, icon_key};
 
 use super::{Collector, Control, GpuProbe, Wishes};

@@ -1,7 +1,7 @@
 //! Settings page.
 
 use super::theme::{ACCENTS, BODY, EDGE, PAD, Palette, strong};
-use super::{State, format as f, widgets};
+use super::{State, format as f, native_wayland, widgets};
 use crate::config::Theme;
 use crate::platform;
 use eframe::egui::{self, Align, RichText, Sense, Stroke, Ui, vec2};
@@ -43,11 +43,6 @@ fn group(ui: &mut Ui, p: &Palette, title: &str, body: impl FnOnce(&mut Ui)) {
         ui.spacing_mut().item_spacing.y = 0.0;
         body(ui);
     });
-}
-
-/// The Wayland protocol has no way for a program to keep itself on top.
-fn native_wayland() -> bool {
-    cfg!(target_os = "linux") && std::env::var_os("WAYLAND_DISPLAY").is_some_and(|v| !v.is_empty())
 }
 
 pub fn show(ui: &mut Ui, p: &Palette, st: &mut State) {

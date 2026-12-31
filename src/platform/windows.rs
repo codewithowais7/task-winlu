@@ -2,12 +2,14 @@
 
 mod collect;
 mod control;
+mod first;
 mod gpu;
 mod icon;
 mod pdh;
 mod registry;
 mod sockets;
 
+pub use first::first_copy;
 pub use icon::{icon, icon_key};
 
 use super::{Collector, Control, GpuProbe, Wishes};
@@ -19,7 +21,9 @@ use windows_sys::Win32::Graphics::Dwm::{DWMWA_CAPTION_COLOR, DWMWA_TEXT_COLOR, D
 use windows_sys::Win32::Security::*;
 use windows_sys::Win32::System::Threading::*;
 use windows_sys::Win32::UI::Shell::*;
-use windows_sys::Win32::UI::WindowsAndMessaging::{SPI_GETCLIENTAREAANIMATION, SystemParametersInfoW};
+use windows_sys::Win32::UI::WindowsAndMessaging::{
+    ASFW_ANY, AllowSetForegroundWindow, SPI_GETCLIENTAREAANIMATION, SystemParametersInfoW,
+};
 use windows_sys::core::BOOL;
 
 /// `(label, priority class)` in menu order.
@@ -133,6 +137,9 @@ pub fn wishes() -> Wishes {
 
 /// Kernel handle that closes itself.
 struct Handle(HANDLE);
+
+// SAFETY: a kernel handle belongs to the process, and any of its threads may use it.
+unsafe impl Send for Handle {}
 
 impl Drop for Handle {
     fn drop(&mut self) {

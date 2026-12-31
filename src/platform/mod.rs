@@ -18,7 +18,9 @@ mod windows;
 #[cfg(target_os = "windows")]
 use windows as os;
 
-pub use os::{PRIORITIES, collector, control, gpu_probe, icon, icon_key, is_admin, run_elevated, system_fonts, wishes};
+pub use os::{
+    PRIORITIES, collector, control, first_copy, gpu_probe, icon, icon_key, is_admin, run_elevated, system_fonts, wishes,
+};
 pub use picture::Picture;
 
 /// Gives the title bar the look of the app: its colours on Windows, dark or light elsewhere.

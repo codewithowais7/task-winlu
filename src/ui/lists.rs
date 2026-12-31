@@ -249,9 +249,14 @@ pub fn services(ui: &mut Ui, p: &Palette, st: &mut State) {
     }
 }
 
+/// Whether other programs may miss something afterwards.
+fn asks(op: ServiceOp) -> bool {
+    matches!(op, ServiceOp::Stop | ServiceOp::Restart | ServiceOp::Disable)
+}
+
 fn operate(st: &mut State, s: &Service, op: ServiceOp) {
     let action = Action::Service { id: s.id.clone(), user: s.user, op };
-    if matches!(op, ServiceOp::Stop | ServiceOp::Restart | ServiceOp::Disable) {
+    if asks(op) {
         let title = format!("{} {}?", capital(op.verb()), s.id);
         let body = if s.description.is_empty() { "Programs that rely on it may stop working." } else { &s.description };
         st.act_confirmed(vec![action], title, body, &capital(op.verb()), false);
@@ -295,5 +300,21 @@ mod tests {
         assert!(due(None, start, true) && due(None, start, false));
         assert!(!due(Some(start), later, true) && due(Some(start), later, false));
         assert!(!due(Some(start), start, false));
+    }
+
+    #[test]
+    fn a_service_offers_what_fits_it_and_asks_before_it_goes_away() {
+        let offers = |running, startup: &str| {
+            let (id, description, state) = ("a".into(), String::new(), String::new());
+            let s = Service { id, description, running, state, startup: startup.into(), pid: None, user: false };
+            operations(&s).into_iter().map(|(op, label)| (label, asks(op))).collect::<Vec<_>>()
+        };
+        for on in ["Automatic", "Enabled"] {
+            assert_eq!(offers(true, on), [("Stop", true), ("Restart", true), ("Disable at startup", true)]);
+        }
+        for off in ["Manual", "Disabled"] {
+            assert_eq!(offers(false, off), [("Start", false), ("Enable at startup", false)]);
+        }
+        assert_eq!(offers(false, "Static"), [("Start", false)]);
     }
 }

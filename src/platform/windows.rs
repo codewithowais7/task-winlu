@@ -10,13 +10,17 @@ mod sockets;
 
 pub use icon::{icon, icon_key};
 
-use super::{Collector, Control, Fonts, GpuProbe};
+use super::{Collector, Control, GpuProbe};
 use crate::telemetry::model::{Action, ActionError};
+use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use std::path::PathBuf;
 use windows_sys::Win32::Foundation::*;
+use windows_sys::Win32::Graphics::Dwm::{DWMWA_CAPTION_COLOR, DWMWA_TEXT_COLOR, DwmSetWindowAttribute};
 use windows_sys::Win32::Security::*;
 use windows_sys::Win32::System::Threading::*;
 use windows_sys::Win32::UI::Shell::*;
+use windows_sys::Win32::UI::WindowsAndMessaging::{SPI_GETCLIENTAREAANIMATION, SystemParametersInfoW};
+use windows_sys::core::BOOL;
 
 /// `(label, priority class)` in menu order.
 pub const PRIORITIES: &[(&str, i32)] = &[
@@ -104,12 +108,27 @@ pub fn run_elevated(action: &Action) -> Result<String, ActionError> {
     }
 }
 
-pub fn system_fonts() -> Fonts {
+/// For what the included typeface does not cover. Best first.
+pub fn system_fonts() -> Vec<PathBuf> {
     let dir = PathBuf::from(std::env::var_os("WINDIR").unwrap_or_else(|| r"C:\Windows".into())).join("Fonts");
-    Fonts {
-        text: vec![dir.join("segoeui.ttf")],
-        mono: vec![dir.join("consola.ttf")],
+    vec![dir.join("segoeui.ttf")]
+}
+
+/// Windows 10 does not know these settings and keeps its own colours.
+pub fn title_bar(window: &impl HasWindowHandle, back: [u8; 3], text: [u8; 3]) {
+    let Ok(RawWindowHandle::Win32(h)) = window.window_handle().map(|h| h.as_raw()) else { return };
+    for (what, [r, g, b]) in [(DWMWA_CAPTION_COLOR, back), (DWMWA_TEXT_COLOR, text)] {
+        let color = u32::from_le_bytes([r, g, b, 0]);
+        // SAFETY: the window is open as long as it is borrowed, and the value has the size that is passed.
+        unsafe { DwmSetWindowAttribute(h.hwnd.get() as HWND, what as u32, (&raw const color).cast(), size_of::<u32>() as u32) };
     }
+}
+
+pub fn calm() -> bool {
+    let mut on: BOOL = 1;
+    // SAFETY: this setting is one BOOL, and the pointer is to a live local.
+    unsafe { SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, (&raw mut on).cast(), 0) };
+    on == 0
 }
 
 /// Kernel handle that closes itself.

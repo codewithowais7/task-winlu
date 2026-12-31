@@ -2980,6 +2980,7 @@ dependencies = [
  "ksni",
  "libc",
  "nvml-wrapper",
+ "raw-window-handle",
  "serde",
  "serde_json",
  "windows-sys 0.61.2",

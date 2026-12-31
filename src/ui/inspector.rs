@@ -2,7 +2,7 @@
 
 use super::format as f;
 use super::icons::{self, Icon};
-use super::theme::{Palette, strong};
+use super::theme::{EDGE, INSET, PAD, Palette, strong};
 use super::{State, widgets};
 use crate::telemetry::engine::Job;
 use crate::telemetry::model::*;
@@ -14,6 +14,8 @@ const REFRESH: Duration = Duration::from_secs(2);
 #[derive(Default)]
 pub struct Inspector {
     target: Option<ProcRef>,
+    /// Not open but with a target: sliding out.
+    open: bool,
     details: Option<Result<Details, ActionError>>,
     asked: Option<Instant>,
 }
@@ -23,12 +25,13 @@ impl Inspector {
         if self.target.as_ref() != Some(&p) {
             *self = Self { target: Some(p), ..Self::default() };
         }
+        self.open = true;
     }
     pub fn close(&mut self) {
-        *self = Self::default();
+        self.open = false;
     }
     pub fn is_open(&self) -> bool {
-        self.target.is_some()
+        self.open
     }
     pub fn receive(&mut self, p: &ProcRef, d: Result<Details, ActionError>) {
         if self.target.as_ref() == Some(p) {
@@ -39,14 +42,16 @@ impl Inspector {
 
 pub fn show(ui: &mut Ui, p: &Palette, st: &mut State) {
     let Some(target) = st.inspector.target.clone() else { return };
-    if !matches!(st.inspector.details, Some(Err(_))) && st.inspector.asked.is_none_or(|t| !st.paused && t.elapsed() > REFRESH) {
+    if st.inspector.open && !matches!(st.inspector.details, Some(Err(_))) && st.inspector.asked.is_none_or(|t| !st.paused && t.elapsed() > REFRESH) {
         st.inspector.asked = Some(Instant::now());
         st.engine.request(Job::Inspect(target.clone()));
     }
     let snap = st.snap.clone();
     let proc = snap.procs.iter().find(|q| q.pid == target.pid && q.start == target.start);
-    let frame = egui::Frame::new().fill(p.panel).inner_margin(14);
-    egui::Panel::right("inspector").default_size(340.0).min_size(280.0).max_size(560.0).frame(frame).show(ui, |ui| {
+    let frame = egui::Frame::new().fill(p.bg.lerp_to_gamma(p.panel, 0.5)).inner_margin(egui::Margin { left: EDGE as i8, right: EDGE as i8, top: 14, bottom: 0 });
+    let panel = egui::Panel::right("inspector").default_size(348.0).min_size(288.0).max_size(560.0).drag_to_open(false).frame(frame);
+    let mut open = st.inspector.open;
+    let shown = panel.show_collapsible(ui, &mut open, |ui| {
         ui.horizontal(|ui| {
             ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
                 if widgets::icon_button(ui, p, Icon::Close, "Close (Esc)").clicked() {
@@ -59,7 +64,7 @@ pub fn show(ui: &mut Ui, p: &Palette, st: &mut State) {
                             icons::paint(ui.painter(), at.shrink(2.0), Icon::Program, p.muted);
                         }
                     }
-                    ui.add(egui::Label::new(RichText::new(&target.name).font(strong(19.0)).color(p.text)).truncate());
+                    ui.add(egui::Label::new(RichText::new(&target.name).font(strong(16.0)).color(p.text)).truncate());
                 });
             });
         });
@@ -83,7 +88,7 @@ pub fn show(ui: &mut Ui, p: &Palette, st: &mut State) {
             ];
             let parent = snap.procs.iter().find(|x| x.pid == q.ppid && x.start <= q.start);
             items.push(("Parent", parent.map_or_else(|| q.ppid.to_string(), |x| format!("{} ({})", x.name, x.pid))));
-            ui.add_space(6.0);
+            ui.add_space(INSET);
             widgets::facts(ui, p, &items);
             copyable(ui, p, "Executable", &q.exe);
             copyable(ui, p, "Command line", &q.cmd);
@@ -104,24 +109,30 @@ pub fn show(ui: &mut Ui, p: &Palette, st: &mut State) {
                 let on = d.affinity.iter().filter(|c| **c).count();
                 more.push(("CPU affinity", format!("{on} of {} logical processors", d.affinity.len())));
             }
-            ui.add_space(6.0);
+            ui.add_space(INSET);
             widgets::facts(ui, p, &more);
-            ui.add_space(8.0);
+            ui.add_space(PAD);
             section(ui, p, "Memory", d.memory.len(), true, |ui| {
                 let max = d.memory.iter().map(|m| m.1).max().unwrap_or(1).max(1);
                 for (k, v) in &d.memory {
                     line(ui, p, k, &f::bytes(*v));
-                    let (r, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 3.0), egui::Sense::hover());
-                    ui.painter().rect_filled(r, 0.0, p.raised);
+                    let (r, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 4.0), egui::Sense::hover());
+                    ui.painter().rect_filled(r, 2.0, p.raised);
                     let w = r.width() * (*v as f64 / max as f64) as f32;
-                    ui.painter().rect_filled(egui::Rect::from_min_size(r.min, egui::vec2(w, 3.0)), 0.0, p.muted);
+                    ui.painter().rect_filled(egui::Rect::from_min_size(r.min, egui::vec2(w, 4.0)), 2.0, p.muted);
                 }
             });
             section(ui, p, d.files_label, d.files.len(), false, |ui| list(ui, p, &d.files, "None that you may see."));
             let note = d.env_note.as_deref().unwrap_or("Empty.");
             section(ui, p, "Environment", d.env.len(), false, |ui| list(ui, p, &d.env, note));
+            ui.add_space(EDGE);
         });
     });
+    // Dragging the edge far enough to the right also closes it.
+    st.inspector.open &= open;
+    if shown.is_none() && !st.inspector.open {
+        st.inspector = Inspector::default();
+    }
 }
 
 fn line(ui: &mut Ui, p: &Palette, k: &str, v: &str) {
@@ -137,20 +148,27 @@ fn copyable(ui: &mut Ui, p: &Palette, k: &str, v: &str) {
     if v.is_empty() {
         return;
     }
-    ui.add_space(4.0);
+    ui.add_space(INSET);
     ui.horizontal(|ui| {
         ui.label(RichText::new(k).small().color(p.muted));
-        if ui.small_button("Copy").clicked() {
-            ui.ctx().copy_text(v.into());
-        }
+        ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
+            if ui.small_button("Copy").clicked() {
+                ui.ctx().copy_text(v.into());
+            }
+        });
     });
     let short: String = v.chars().take(400).collect();
-    ui.add(egui::Label::new(RichText::new(short).monospace().size(11.5).color(p.text)).wrap().selectable(true));
+    ui.add(egui::Label::new(RichText::new(short).color(p.text)).wrap().selectable(true));
 }
 
 fn section(ui: &mut Ui, p: &Palette, title: &str, n: usize, open: bool, body: impl FnOnce(&mut Ui)) {
     let head = RichText::new(format!("{title} ({n})")).color(p.text);
-    egui::CollapsingHeader::new(head).id_salt(title).default_open(open).show(ui, body);
+    let color = p.muted;
+    let icon = move |ui: &mut Ui, turn: f32, r: &egui::Response| {
+        let at = egui::Rect::from_center_size(r.rect.center(), egui::vec2(14.0, 14.0));
+        icons::paint(ui.painter(), at, Icon::Fold(turn), color);
+    };
+    egui::CollapsingHeader::new(head).id_salt(title).default_open(open).icon(icon).show(ui, body);
 }
 
 fn list(ui: &mut Ui, p: &Palette, items: &[String], empty: &str) {
@@ -160,7 +178,7 @@ fn list(ui: &mut Ui, p: &Palette, items: &[String], empty: &str) {
     }
     egui::ScrollArea::vertical().max_height(260.0).show_rows(ui, 16.0, items.len(), |ui, range| {
         for s in &items[range] {
-            ui.add(egui::Label::new(RichText::new(s).monospace().size(11.5).color(p.muted)).truncate().selectable(true)).on_hover_text(s);
+            ui.add(egui::Label::new(RichText::new(s).small().color(p.muted)).truncate().selectable(true)).on_hover_text(s);
         }
     });
 }

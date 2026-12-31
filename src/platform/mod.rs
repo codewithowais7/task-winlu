@@ -2,7 +2,6 @@
 
 use crate::telemetry::model::*;
 use std::collections::HashMap;
-use std::path::PathBuf;
 
 mod nvidia;
 mod picture;
@@ -21,10 +20,20 @@ use windows as os;
 pub use os::{PRIORITIES, collector, control, gpu_probe, icon, icon_key, is_admin, run_elevated, system_fonts};
 pub use picture::Picture;
 
-/// Font files, best first.
-pub struct Fonts {
-    pub text: Vec<PathBuf>,
-    pub mono: Vec<PathBuf>,
+/// Gives the title bar the colours of the app, where the system allows that.
+pub fn title_bar(window: &eframe::Frame, back: [u8; 3], text: [u8; 3]) {
+    #[cfg(target_os = "windows")]
+    os::title_bar(window, back, text);
+    #[cfg(not(target_os = "windows"))]
+    let _ = (window, back, text);
+}
+
+/// Whether the user switched off animations for the whole system.
+pub fn calm() -> bool {
+    #[cfg(target_os = "windows")]
+    return os::calm();
+    #[cfg(not(target_os = "windows"))]
+    false
 }
 
 /// Periodic telemetry. Rates cover the time since the previous call.

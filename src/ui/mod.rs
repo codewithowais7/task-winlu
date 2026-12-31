@@ -5,9 +5,11 @@ mod format;
 mod icons;
 mod inspector;
 mod lists;
+mod motion;
 mod performance;
 mod procs;
 mod rows;
+mod scroll;
 mod settings;
 mod theme;
 mod thumbs;
@@ -19,11 +21,12 @@ use crate::platform;
 use crate::telemetry::engine::{Engine, Event};
 use crate::telemetry::model::*;
 use crate::tray::{Tray, TrayEvent};
-use eframe::egui::{self, Align, Key as K, Layout, Margin, Modifiers, RichText, Sense, Ui, ViewportCommand, vec2};
+use eframe::egui::{self, Align, Key as K, Layout, Margin, Modifiers, RichText, Sense, Stroke, Ui, ViewportCommand, vec2};
 use icons::Icon;
+use egui::emath::TSTransform;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
-use theme::{Palette, strong};
+use theme::{BODY, EDGE, INSET, PAD, Palette, ROUND, strong};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Page {
@@ -61,6 +64,7 @@ enum Dialog {
 struct Toast {
     text: String,
     error: bool,
+    born: Instant,
     until: Instant,
     /// Offers to show this file.
     file: Option<String>,
@@ -132,6 +136,7 @@ impl State {
         self.toasts.push(Toast {
             text: text.into(),
             error,
+            born: Instant::now(),
             until: Instant::now() + Duration::from_secs(if error { 8 } else { 4 }),
             file: None,
         });
@@ -188,6 +193,9 @@ pub struct App<'a> {
     pal: Palette,
     applied: Option<(bool, usize, u32)>,
     on_top: bool,
+    wheel: scroll::Wheel,
+    /// The system asks for less motion.
+    calm: bool,
 }
 
 impl<'a> App<'a> {
@@ -199,16 +207,18 @@ impl<'a> App<'a> {
         st.engine.attach(Some(cc.egui_ctx.clone()));
         st.exit = Exit::Quit;
         let pal = Palette::pick(&st.cfg, true);
-        Self { st, pal, applied: None, on_top: false }
+        Self { st, pal, applied: None, on_top: false, wheel: scroll::Wheel::default(), calm: platform::calm() }
     }
 
-    fn style(&mut self, ctx: &egui::Context) {
+    fn style(&mut self, ctx: &egui::Context, window: &eframe::Frame) {
         let system_dark = ctx.system_theme() != Some(egui::Theme::Light);
         self.pal = Palette::pick(&self.st.cfg, system_dark);
         let now = (self.pal.dark, self.st.cfg.accent, self.st.cfg.zoom.to_bits());
         if self.applied != Some(now) {
             self.applied = Some(now);
-            theme::apply(ctx, &self.pal);
+            theme::apply(ctx, &self.pal, self.calm);
+            let rgb = |c: egui::Color32| [c.r(), c.g(), c.b()];
+            platform::title_bar(window, rgb(self.pal.bg), rgb(self.pal.text));
             ctx.set_zoom_factor(self.st.cfg.zoom);
         }
         if self.on_top != self.st.cfg.always_on_top {
@@ -227,7 +237,8 @@ impl<'a> App<'a> {
             }
             st.focus_search = true;
         }
-        if press(Modifiers::NONE, K::Escape) {
+        // One layer at a time: an open menu takes the key for itself.
+        if !egui::Popup::is_any_open(ctx) && press(Modifiers::NONE, K::Escape) {
             if st.dialog.is_some() {
                 st.dialog = None;
             } else if ctx.egui_wants_keyboard_input() {
@@ -271,41 +282,48 @@ impl<'a> App<'a> {
     }
 
     fn tabs(&mut self, ui: &mut Ui) {
+        const SEARCH: f32 = 240.0;
         let (p, st) = (self.pal, &mut *self.st);
         let list = !matches!(st.page, Page::Performance | Page::Settings);
         let mut below = false;
-        let strip = |name: &str, frame: egui::Frame| egui::Panel::top(name.to_owned()).resizable(false).show_separator_line(false).frame(frame);
-        let frame = egui::Frame::new().fill(p.bg).inner_margin(Margin { left: 8, right: 8, top: 8, bottom: 0 });
-        strip("tabs", frame).show(ui, |ui| {
+        let strip = |name: &str, margin: Margin| {
+            let frame = egui::Frame::new().fill(p.bg).inner_margin(margin);
+            egui::Panel::top(name.to_owned()).resizable(false).show_separator_line(false).frame(frame)
+        };
+        let edge = INSET as i8;
+        let r = strip("tabs", Margin { left: edge, right: edge, top: 4, bottom: edge }).show(ui, |ui| {
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 0.0;
-                let words: f32 = PAGES.iter().map(|x| widgets::text_width(ui, x.1, strong(15.0))).sum();
-                let pad = ((ui.available_width() - words - 240.0) / (2 * PAGES.len()) as f32).clamp(6.0, 15.0);
-                for (i, (page, name)) in PAGES.iter().enumerate() {
-                    if widgets::tab(ui, &p, name, st.page == *page, pad, &format!("{name} ({})", i + 1)).clicked() {
-                        st.page = *page;
-                    }
+                let names = PAGES.map(|x| x.1);
+                let words: f32 = names.iter().map(|n| widgets::text_width(ui, n, strong(BODY))).sum();
+                let pad = ((ui.available_width() - words - SEARCH - EDGE) / (2 * PAGES.len()) as f32).clamp(INSET, PAD);
+                let open = PAGES.iter().position(|x| x.0 == st.page).unwrap_or(0);
+                if let Some(i) = widgets::tabs(ui, &p, &names, open, pad) {
+                    st.page = PAGES[i].0;
                 }
                 // Without room beside the tabs, the search gets its own line.
                 below = list && ui.available_width() < 170.0;
                 if list && !below {
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        search(ui, &p, st, ui.available_width().min(240.0));
+                        search(ui, &p, st, (ui.available_width() - PAD).min(SEARCH));
                     });
                 }
             });
         });
+        let mut last = r.response.rect;
         if below {
-            let frame = egui::Frame::new().fill(p.panel).inner_margin(Margin { left: 10, right: 10, top: 8, bottom: 2 });
-            strip("search", frame).show(ui, |ui| search(ui, &p, st, ui.available_width()));
+            let r = strip("search", Margin { left: edge, right: edge, top: 0, bottom: edge }).show(ui, |ui| search(ui, &p, st, ui.available_width()));
+            last = r.response.rect;
         }
+        ui.painter().hline(last.x_range(), last.bottom() - 0.5, Stroke::new(1.0, p.border));
     }
 
     /// The bottom line: what is shown on the left, what can be done about it on the right.
     fn status(&mut self, ui: &mut Ui) {
         let (p, st) = (self.pal, &mut *self.st);
-        let frame = egui::Frame::new().fill(p.bg).inner_margin(Margin::symmetric(8, 5));
-        egui::Panel::bottom("status").resizable(false).show_separator_line(false).frame(frame).show(ui, |ui| {
+        // The icon has a margin of its own, so its line starts where the text of the page does.
+        let frame = egui::Frame::new().fill(p.bg).inner_margin(Margin { left: 14, right: INSET as i8, top: INSET as i8, bottom: INSET as i8 });
+        let r = egui::Panel::bottom("status").resizable(false).show_separator_line(false).frame(frame).show(ui, |ui| {
             ui.horizontal(|ui| {
                 let room = ui.available_width();
                 let (icon, tip) = if st.paused { (Icon::Play, "Resume (Space)") } else { (Icon::Pause, "Pause (Space)") };
@@ -313,12 +331,16 @@ impl<'a> App<'a> {
                     st.paused = !st.paused;
                 }
                 if st.paused {
-                    let text = RichText::new(" Paused ").font(strong(14.5)).color(p.on_accent).background_color(p.accent);
-                    ui.label(text).on_hover_text("The view is frozen. History is still being recorded.");
+                    let font = strong(13.0);
+                    let width = widgets::text_width(ui, "Paused", font.clone()) + 16.0;
+                    let (rect, r) = ui.allocate_exact_size(vec2(width, 22.0), Sense::hover());
+                    ui.painter().rect_filled(rect, 6.0, p.accent);
+                    ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, "Paused", font, p.on_accent);
+                    r.on_hover_text("The view is frozen. History is still being recorded.");
                 } else {
                     let name = |ms: u64| format!("Every {} s", ms as f32 / 1000.0);
                     let now = RichText::new(name(st.cfg.interval_ms)).color(p.muted);
-                    let menu = egui::containers::menu::MenuButton::from_button(egui::Button::new(now).fill(p.bg));
+                    let menu = egui::containers::menu::MenuButton::from_button(egui::Button::new(now).fill(egui::Color32::TRANSPARENT));
                     let r = menu.ui(ui, |ui| {
                         for ms in [500, 1000, 2000] {
                             if ui.selectable_label(st.cfg.interval_ms == ms, name(ms)).clicked() {
@@ -344,27 +366,35 @@ impl<'a> App<'a> {
                 });
             });
         });
+        let rect = r.response.rect;
+        ui.painter().hline(rect.x_range(), rect.top() + 0.5, Stroke::new(1.0, p.border));
     }
 
     fn dialogs(&mut self, ui: &mut Ui) {
         let (p, st) = (self.pal, &mut *self.st);
         let Some(mut dialog) = st.dialog.take() else { return };
         let mut keep = true;
-        let r = egui::Modal::new(egui::Id::unique("dialog")).frame(egui::Frame::popup(ui.style()).inner_margin(18)).show(ui.ctx(), |ui| {
-            ui.set_width(400.0);
+        // It grows the last few percent into place while the page behind it dims.
+        let come = motion::appear(ui.ctx(), egui::Id::unique("dialog opens"), 0.2);
+        let middle = ui.ctx().content_rect().center().to_vec2();
+        let grow = TSTransform::from_translation(middle) * TSTransform::from_scaling(0.95 + 0.05 * come) * TSTransform::from_translation(-middle);
+        let frame = egui::Frame::new().fill(p.float).stroke(p.rim()).corner_radius(14).shadow(p.shadow(16)).inner_margin(EDGE);
+        let dim = egui::Color32::from_black_alpha((come * if p.dark { 130.0 } else { 70.0 }) as u8);
+        let modal = egui::Modal::new(egui::Id::unique("dialog")).frame(egui::Frame::NONE).backdrop_color(dim);
+        let r = modal.show(ui.ctx(), |ui| _ = ui.with_visual_transform(grow, |ui| frame.show(ui, |ui| {
+            ui.set_width(380.0);
             let title = |ui: &mut Ui, t: &str| {
-                ui.label(RichText::new(t).font(strong(18.0)).color(p.text));
-                ui.add_space(4.0);
+                ui.label(RichText::new(t).font(strong(16.0)).color(p.text));
             };
             let buttons = |ui: &mut Ui, ok: &str, enabled: bool| {
                 let mut picked = None;
-                ui.add_space(10.0);
+                ui.add_space(PAD);
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     let b = ui.add_enabled_ui(enabled, |ui| widgets::main_button(ui, &p, ok)).inner;
                     if b.clicked() || enabled && ui.input(|i| i.key_pressed(K::Enter)) {
                         picked = Some(true);
                     }
-                    if ui.button("Cancel").clicked() {
+                    if widgets::button(ui, &p, "Cancel").clicked() {
                         picked = Some(false);
                     }
                 });
@@ -406,14 +436,18 @@ impl<'a> App<'a> {
                         Some(c) if c.is_empty() => _ = ui.label("The current affinity is not available."),
                         Some(c) => {
                             ui.horizontal(|ui| {
-                                if ui.button("All").clicked() {
+                                if widgets::button(ui, &p, "All").clicked() {
                                     c.fill(true);
                                 }
-                                if ui.button("None").clicked() {
+                                if widgets::button(ui, &p, "None").clicked() {
                                     c.fill(false);
                                 }
                             });
-                            egui::Grid::new("cores").spacing(vec2(14.0, 6.0)).show(ui, |ui| {
+                            let w = &mut ui.visuals_mut().widgets;
+                            for state in [&mut w.inactive, &mut w.hovered, &mut w.active] {
+                                state.corner_radius = 4.into();
+                            }
+                            egui::Grid::new("cores").spacing(vec2(16.0, 4.0)).show(ui, |ui| {
                                 for (i, on) in c.iter_mut().enumerate() {
                                     ui.checkbox(on, format!("CPU {i}"));
                                     if i % 4 == 3 {
@@ -432,33 +466,45 @@ impl<'a> App<'a> {
                     }
                 }
             }
-        });
+        })));
         if keep && !r.should_close() && st.dialog.is_none() {
             st.dialog = Some(dialog);
         }
     }
 
     fn toasts(&mut self, ctx: &egui::Context) {
+        const IN: f32 = 0.22;
+        const OUT: f32 = 0.16;
         let (p, st) = (self.pal, &mut *self.st);
         let now = Instant::now();
         st.toasts.retain(|t| t.until > now);
         let Some(next) = st.toasts.iter().map(|t| t.until).min() else { return };
-        ctx.request_repaint_after(next - now);
+        // Sleeps until the next notice starts to leave.
+        ctx.request_repaint_after((next - now).saturating_sub(Duration::from_secs_f32(OUT)));
         let mut open = None;
         let area = egui::Area::new(egui::Id::unique("toasts")).order(egui::Order::Foreground);
-        area.anchor(egui::Align2::RIGHT_BOTTOM, vec2(-12.0, -48.0)).show(ctx, |ui| {
+        area.anchor(egui::Align2::RIGHT_BOTTOM, vec2(-PAD, -56.0)).show(ctx, |ui| {
             for t in st.toasts.iter().rev().take(4) {
-                let edge = if t.error { p.bad } else { p.hover };
-                let frame = egui::Frame::new().fill(p.raised).stroke(egui::Stroke::new(1.0, edge)).corner_radius(4);
-                frame.inner_margin(10).show(ui, |ui| {
-                    ui.set_max_width(420.0);
-                    ui.horizontal(|ui| {
-                        ui.add(egui::Label::new(RichText::new(&t.text).color(p.text)).wrap());
-                        if let Some(f) = &t.file
-                            && ui.button("Show file").clicked()
-                        {
-                            open = Some(f.clone());
-                        }
+                let (age, left) = ((now - t.born).as_secs_f32(), (t.until - now).as_secs_f32());
+                let (come, stay) = if self.calm { (1.0, 1.0) } else { (egui::emath::easing::cubic_out((age / IN).min(1.0)), (left / OUT).min(1.0)) };
+                if come * stay < 1.0 {
+                    ctx.request_repaint();
+                }
+                let rise = egui::emath::TSTransform::from_translation(vec2(0.0, 14.0 * (1.0 - come)));
+                ui.with_visual_transform(rise, |ui| {
+                    ui.multiply_opacity(come * stay);
+                    let edge = if t.error { egui::Stroke::new(1.0, p.bad.gamma_multiply(0.7)) } else { p.rim() };
+                    let frame = egui::Frame::new().fill(p.float).stroke(edge).corner_radius(10).shadow(p.shadow(8));
+                    frame.inner_margin(Margin::symmetric(14, 10)).show(ui, |ui| {
+                        ui.set_max_width(420.0);
+                        ui.horizontal(|ui| {
+                            ui.add(egui::Label::new(RichText::new(&t.text).color(p.text)).wrap());
+                            if let Some(f) = &t.file
+                                && widgets::button(ui, &p, "Show file").clicked()
+                            {
+                                open = Some(f.clone());
+                            }
+                        });
                     });
                 });
             }
@@ -500,9 +546,14 @@ impl eframe::App for App<'_> {
         self.st.events();
     }
 
-    fn ui(&mut self, ui: &mut Ui, _: &mut eframe::Frame) {
+    fn raw_input_hook(&mut self, ctx: &egui::Context, input: &mut egui::RawInput) {
+        self.wheel.name(ctx, input);
+    }
+
+    fn ui(&mut self, ui: &mut Ui, window: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
-        self.style(&ctx);
+        self.style(&ctx, window);
+        scroll::wake(&ctx);
         self.shortcuts(&ctx);
         self.st.thumbs.receive();
         if !self.st.paused {
@@ -512,10 +563,9 @@ impl eframe::App for App<'_> {
         self.status(ui);
         let (p, st) = (self.pal, &mut *self.st);
         inspector::show(ui, &p, st);
-        // Tables reach the edges of the window. The other pages have a margin.
+        // Tables and lists reach the edges of the window.
         let margin = match st.page {
-            Page::Performance => Margin { left: 0, right: 16, top: 14, bottom: 0 },
-            Page::Settings => Margin { left: 24, right: 8, top: 0, bottom: 0 },
+            Page::Performance => Margin { left: 0, right: EDGE as i8, top: 0, bottom: 0 },
             _ => Margin::ZERO,
         };
         let frame = egui::Frame::new().fill(p.panel).inner_margin(margin);
@@ -524,6 +574,8 @@ impl eframe::App for App<'_> {
                 ui.centered_and_justified(egui::Ui::spinner);
                 return;
             }
+            // Another page fades in instead of flashing up.
+            ui.multiply_opacity(motion::appear(&ctx, egui::Id::unique(("page", st.page as u8)), 0.16));
             match st.page {
                 Page::Processes => procs::show(ui, &p, st, 0),
                 Page::Users => procs::show(ui, &p, st, 1),
@@ -547,21 +599,21 @@ impl eframe::App for App<'_> {
 
 fn search(ui: &mut Ui, p: &Palette, st: &mut State, width: f32) {
     let id = egui::Id::unique("search");
-    let edge = if ui.memory(|m| m.has_focus(id)) { p.accent } else { p.hover };
-    let frame = egui::Frame::new().fill(p.panel).stroke(egui::Stroke::new(1.0, edge)).corner_radius(3);
-    frame.inner_margin(Margin::symmetric(7, 0)).show(ui, |ui| {
-        ui.allocate_ui_with_layout(vec2(width - 16.0, 26.0), Layout::left_to_right(Align::Center), |ui| {
-            ui.set_width(width - 16.0);
+    let focus = motion::blend(ui.ctx(), id.with("ring"), ui.memory(|m| m.has_focus(id)));
+    let ring = egui::Stroke::new(2.0 * focus, p.accent.gamma_multiply(0.55 * focus));
+    let r = egui::Frame::new().fill(p.raised).corner_radius(ROUND).inner_margin(Margin::symmetric(8, 0)).show(ui, |ui| {
+        ui.allocate_ui_with_layout(vec2(width - 16.0, 30.0), Layout::left_to_right(Align::Center), |ui| {
+            ui.set_min_size(vec2(width - 16.0, 30.0));
             ui.spacing_mut().item_spacing.x = 6.0;
             let (rect, _) = ui.allocate_exact_size(vec2(16.0, 16.0), Sense::hover());
             icons::paint(ui.painter(), rect, Icon::Search, p.muted);
-            let clear = if st.query.is_empty() { 0.0 } else { 34.0 };
+            let clear = if st.query.is_empty() { 0.0 } else { 30.0 };
             let edit = egui::TextEdit::singleline(&mut st.query)
                 .id(id)
                 .hint_text("Search (Ctrl+F)")
                 .frame(egui::Frame::NONE)
                 .align(egui::Align2::LEFT_CENTER)
-                .min_size(vec2(0.0, 24.0))
+                .min_size(vec2(0.0, 28.0))
                 .desired_width(ui.available_width() - clear);
             let r = ui.add(edit);
             if std::mem::take(&mut st.focus_search) {
@@ -572,6 +624,7 @@ fn search(ui: &mut Ui, p: &Palette, st: &mut State, width: f32) {
             }
         });
     });
+    ui.painter().rect_stroke(r.response.rect, ROUND, ring, egui::StrokeKind::Outside);
 }
 
 /// The computer in a few words. `load` is left out where the page already shows it larger.
@@ -585,9 +638,9 @@ fn summary(ui: &mut Ui, p: &Palette, s: &Snapshot, load: bool) {
     }
     for (text, widest) in items {
         // Fixed widths, so the line does not jitter with every update.
-        let width = widgets::text_width(ui, widest, egui::FontId::proportional(14.5));
-        ui.add_space(8.0);
-        let (rect, _) = ui.allocate_exact_size(vec2(width, 26.0), Sense::hover());
-        widgets::text_in(ui, rect, egui::Align2::LEFT_CENTER, &text, 14.5, p.muted);
+        let width = widgets::text_width(ui, widest, egui::FontId::proportional(BODY));
+        ui.add_space(INSET);
+        let (rect, _) = ui.allocate_exact_size(vec2(width, 28.0), Sense::hover());
+        widgets::text_in(ui, rect, egui::Align2::LEFT_CENTER, &text, BODY, p.muted);
     }
 }

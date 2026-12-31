@@ -30,6 +30,7 @@ pub fn report(st: &mut State, r: io::Result<PathBuf>) {
         Ok(p) => st.toasts.push(Toast {
             text: format!("Saved {}", p.file_name().unwrap_or_default().to_string_lossy()),
             error: false,
+            born: Instant::now(),
             until: Instant::now() + Duration::from_secs(8),
             file: Some(p.to_string_lossy().into_owned()),
         }),

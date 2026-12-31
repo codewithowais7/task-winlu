@@ -2,7 +2,7 @@
 
 use eframe::egui::{Color32, Painter, Pos2, Rect, Shape, Stroke, pos2, vec2};
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq)]
 pub enum Icon {
     Users,
     Settings,
@@ -10,8 +10,8 @@ pub enum Icon {
     Pause,
     Play,
     Close,
-    Right,
-    Down,
+    /// A chevron that points right, or down after a quarter turn.
+    Fold(f32),
     /// Stands in for a program that has no icon of its own.
     Program,
 }
@@ -59,11 +59,13 @@ pub fn paint(p: &Painter, rect: Rect, icon: Icon, color: Color32) {
             line(&[(6.0, 6.0), (18.0, 18.0)]);
             line(&[(18.0, 6.0), (6.0, 18.0)]);
         }
-        Icon::Right => line(&[(9.0, 6.0), (15.0, 12.0), (9.0, 18.0)]),
+        Icon::Fold(turn) => {
+            let (sin, cos) = (turn * std::f32::consts::FRAC_PI_2).sin_cos();
+            line(&[(-3.0, -6.0), (3.0, 0.0), (-3.0, 6.0)].map(|(x, y)| (12.0 + x * cos - y * sin, 12.0 + x * sin + y * cos)));
+        }
         Icon::Program => {
             boxed(4.0, 5.0, 20.0, 19.0);
             line(&[(4.0, 9.5), (20.0, 9.5)]);
         }
-        Icon::Down => line(&[(6.0, 9.0), (12.0, 15.0), (18.0, 9.0)]),
     }
 }

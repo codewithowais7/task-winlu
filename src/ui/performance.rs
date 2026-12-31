@@ -2,7 +2,7 @@
 
 use super::export::{self, Named};
 use super::format as f;
-use super::theme::{Palette, strong};
+use super::theme::{BODY, EDGE, INSET, PAD, Palette, ROUND, strong};
 use super::{State, widgets};
 use crate::telemetry::history::{CULPRIT_RES, Culprits, Metric, Point, Window};
 use crate::telemetry::model::*;
@@ -298,18 +298,24 @@ pub fn show(ui: &mut Ui, p: &Palette, st: &mut State) {
     let snap = st.snap.clone();
     let list = panels(&snap);
     let at = list.iter().position(|x| x.id == st.perf.panel).unwrap_or(0);
-    let frame = egui::Frame::new().inner_margin(egui::Margin { left: 0, right: 20, top: 0, bottom: 0 });
-    egui::Panel::left("devices").default_size(270.0).min_size(190.0).max_size(360.0).show_separator_line(false).frame(frame).show(ui, |ui| {
+    // The devices stand on the colour of the window's frame, like a sidebar.
+    let frame = egui::Frame::new().fill(p.bg.lerp_to_gamma(p.panel, 0.5));
+    let r = egui::Panel::left("devices").default_size(264.0).min_size(200.0).max_size(360.0).show_separator_line(false).frame(frame).show(ui, |ui| {
         egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
-            ui.spacing_mut().item_spacing.y = 0.0;
+            ui.spacing_mut().item_spacing.y = 2.0;
+            ui.add_space(INSET - 2.0);
             for (i, x) in list.iter().enumerate() {
                 if device(ui, p, st, x, i == at, snap.time) {
                     st.perf = Perf { panel: x.id.clone(), zoomed: false };
                 }
             }
+            ui.add_space(INSET - 2.0);
         });
     });
-    egui::CentralPanel::default().frame(egui::Frame::new()).show(ui, |ui| {
+    let side = r.response.rect;
+    ui.painter().vline(side.right() - 0.5, side.y_range(), Stroke::new(1.0, p.border));
+    let frame = egui::Frame::new().inner_margin(egui::Margin { left: EDGE as i8, right: 0, top: 16, bottom: 0 });
+    egui::CentralPanel::default().frame(frame).show(ui, |ui| {
         let panel = &list[at];
         head(ui, p, st, panel, snap.time);
         egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
@@ -334,34 +340,32 @@ pub fn show(ui: &mut Ui, p: &Palette, st: &mut State) {
                     }
                 });
             }
-            ui.add_space(6.0);
+            ui.add_space(INSET);
             widgets::facts(ui, p, &panel.facts);
-            ui.add_space(14.0);
+            ui.add_space(EDGE);
         });
     });
 }
 
 fn device(ui: &mut Ui, p: &Palette, st: &State, x: &Panel, on: bool, now: f64) -> bool {
-    let (rect, r) = ui.allocate_exact_size(vec2(ui.available_width(), 66.0), Sense::click());
+    let (rect, r) = ui.allocate_exact_size(vec2(ui.available_width(), 68.0), Sense::click());
     r.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, on, format!("{} {}", x.title, x.subtitle)));
     if !ui.is_rect_visible(rect) {
         return r.clicked();
     }
+    let back = rect.shrink2(vec2(INSET, 0.0));
     if on || r.hovered() {
-        ui.painter().rect_filled(rect, 0.0, if on { p.hover } else { p.raised });
+        ui.painter().rect_filled(back, ROUND + 1.0, if on { p.selected() } else { p.raised.gamma_multiply(0.75) });
     }
-    if on {
-        ui.painter().rect_filled(rect.with_max_x(rect.left() + 3.0), 0.0, p.accent);
-    }
-    let graph = egui::Rect::from_min_size(rect.min + vec2(14.0, 11.0), vec2(66.0, 44.0));
+    let graph = egui::Rect::from_min_size(back.min + vec2(PAD, 14.0), vec2(64.0, 40.0));
     ui.painter().hline(graph.x_range(), graph.bottom(), Stroke::new(1.0, p.hover));
     let pts = st.engine.shared.history.read().map(|h| h.window(&x.spark, Window::S60, now)).unwrap_or_default();
     let peak = pts.iter().map(|q| q.max).filter(|v| !v.is_nan()).fold(12_500.0, f32::max);
     widgets::sparkline(ui, p, graph, &pts, x.spark_max.unwrap_or(peak * 1.1), x.spark_max.is_some());
-    let text = egui::Rect::from_min_max(pos2(graph.right() + 12.0, rect.top() + 7.0), rect.max - vec2(8.0, 7.0));
-    widgets::font_in(ui, text, Align2::LEFT_TOP, &x.title, strong(15.0), p.text);
-    widgets::text_in(ui, text, Align2::LEFT_CENTER, &x.subtitle, 13.0, p.muted);
-    widgets::text_in(ui, text, Align2::LEFT_BOTTOM, &x.value, 13.5, p.text);
+    let text = egui::Rect::from_min_max(pos2(graph.right() + PAD, back.top() + 8.0), back.max - vec2(INSET, 8.0));
+    widgets::font_in(ui, text, Align2::LEFT_TOP, &x.title, strong(BODY), p.text);
+    widgets::text_in(ui, text, Align2::LEFT_CENTER, &x.subtitle, 12.0, p.muted);
+    widgets::text_in(ui, text, Align2::LEFT_BOTTOM, &x.value, 12.5, p.text);
     r.clicked()
 }
 
@@ -376,7 +380,7 @@ fn head(ui: &mut Ui, p: &Palette, st: &mut State, panel: &Panel, now: f64) {
         });
     });
     ui.horizontal_wrapped(|ui| {
-        ui.spacing_mut().item_spacing.x = 20.0;
+        ui.spacing_mut().item_spacing.x = PAD;
         let windows = Window::ALL.map(|w| (w, w.label()));
         if widgets::choice(ui, p, &mut st.cfg.window, &windows) {
             st.perf.zoomed = false;
@@ -384,7 +388,7 @@ fn head(ui: &mut Ui, p: &Palette, st: &mut State, panel: &Panel, now: f64) {
         if panel.id == "cpu" {
             widgets::choice(ui, p, &mut st.cfg.per_core, &[(false, "Overall"), (true, "Per core")]);
         }
-        if st.perf.zoomed && ui.button("Reset zoom").clicked() {
+        if st.perf.zoomed && widgets::button(ui, p, "Reset zoom").clicked() {
             st.perf.zoomed = false;
         }
         ui.menu_button("Export", |ui| {
@@ -406,7 +410,7 @@ fn head(ui: &mut Ui, p: &Palette, st: &mut State, panel: &Panel, now: f64) {
             }
         });
     });
-    ui.add_space(8.0);
+    ui.add_space(PAD);
 }
 
 fn cores(ui: &mut Ui, p: &Palette, st: &State, s: &Snapshot) {
@@ -422,12 +426,12 @@ fn cores(ui: &mut Ui, p: &Palette, st: &State, s: &Snapshot) {
                 if !ui.is_rect_visible(rect) {
                     continue;
                 }
-                ui.painter().rect_filled(rect, 0.0, p.raised);
+                ui.painter().rect_filled(rect, 6.0, p.raised.gamma_multiply(0.7));
                 let pts = h.window(&format!("cpu/{i}"), st.cfg.window, s.time);
-                widgets::sparkline(ui, p, rect.with_min_y(rect.top() + 24.0), &pts, 100.0, true);
-                let label = rect.shrink2(vec2(8.0, 5.0));
-                widgets::text_in(ui, label, Align2::LEFT_TOP, &format!("CPU {i}"), 13.0, p.muted);
-                widgets::text_in(ui, label, Align2::RIGHT_TOP, &whole(s.cpu.cores[i]), 13.5, p.text);
+                widgets::sparkline(ui, p, rect.with_min_y(rect.top() + 26.0).shrink2(vec2(0.5, 0.0)).with_max_y(rect.bottom() - 1.0), &pts, 100.0, true);
+                let label = rect.shrink2(vec2(8.0, 6.0));
+                widgets::text_in(ui, label, Align2::LEFT_TOP, &format!("CPU {i}"), 12.0, p.muted);
+                widgets::text_in(ui, label, Align2::RIGHT_TOP, &whole(s.cpu.cores[i]), 12.5, p.text);
                 let peak = pts.iter().map(|q| q.max).filter(|v| !v.is_nan()).fold(0.0, f32::max);
                 r.on_hover_text(format!("Now {}, peak {}", f::pct(s.cpu.cores[i]), f::pct(peak)));
             }
@@ -441,22 +445,24 @@ fn composition(ui: &mut Ui, p: &Palette, m: &Mem) {
     let parts = [
         ("In use", m.used, p.burn(m.percent() / 100.0)),
         ("Cache, freed on demand", cached, p.muted.gamma_multiply(0.55)),
-        ("Free", m.available - cached, p.hover),
+        ("Free", m.available - cached, p.raised),
     ];
     ui.scope(|ui| {
-        let (bar, _) = ui.allocate_exact_size(vec2(ui.available_width(), 16.0), Sense::hover());
+        ui.spacing_mut().item_spacing.x = 6.0;
+        let (bar, _) = ui.allocate_exact_size(vec2(ui.available_width(), 12.0), Sense::hover());
         let mut x = bar.left();
-        for (name, v, color) in parts {
+        for (i, (name, v, color)) in parts.into_iter().enumerate() {
             let w = bar.width() * (v as f64 / m.total.max(1) as f64) as f32;
             let r = egui::Rect::from_min_size(pos2(x, bar.top()), vec2((w - 2.0).max(0.0), bar.height()));
-            ui.painter().rect_filled(r, 0.0, color);
+            let (first, last) = (if i == 0 { 4 } else { 1 }, if i == 2 { 4 } else { 1 });
+            ui.painter().rect_filled(r, egui::CornerRadius { nw: first, sw: first, ne: last, se: last }, color);
             ui.interact(r, ui.scope_id().with(name), Sense::hover()).on_hover_text(format!("{name}: {}", f::bytes(v)));
             x += w;
         }
         ui.horizontal_wrapped(|ui| {
             for (name, v, color) in parts {
-                let (dot, _) = ui.allocate_exact_size(vec2(9.0, 9.0), Sense::hover());
-                ui.painter().rect_filled(dot, 0.0, color);
+                let (dot, _) = ui.allocate_exact_size(vec2(8.0, 8.0), Sense::hover());
+                ui.painter().circle_filled(dot.center(), 4.0, color);
                 ui.label(RichText::new(format!("{name}  {}", f::bytes(v))).small().color(p.muted));
                 ui.add_space(8.0);
             }
@@ -490,7 +496,7 @@ fn chart(ui: &mut Ui, p: &Palette, st: &mut State, c: &Chart, now: f64, height: 
         ui.vertical(|ui| {
             if titled || c.series.len() > 1 {
                 ui.horizontal(|ui| {
-                    ui.label(RichText::new(c.title).font(strong(14.5)).color(p.text));
+                    ui.label(RichText::new(c.title).font(strong(BODY)).color(p.text));
                     if c.series.len() > 1 {
                         ui.add_space(8.0);
                         for s in &c.series {
@@ -502,7 +508,7 @@ fn chart(ui: &mut Ui, p: &Palette, st: &mut State, c: &Chart, now: f64, height: 
             let most = f64::from(ui.available_width() - 60.0) / 95.0;
             let (scale, zoomed) = (c.scale, st.perf.zoomed);
             ui.visuals_mut().override_text_color = Some(p.muted);
-            ui.style_mut().override_font_id = Some(egui::FontId::proportional(13.0));
+            ui.style_mut().override_font_id = Some(egui::FontId::proportional(12.0));
             let plot = Plot::new("plot")
                 .height(height)
                 .show_background(false)

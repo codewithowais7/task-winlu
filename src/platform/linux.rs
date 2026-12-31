@@ -9,7 +9,7 @@ mod sockets;
 
 pub use icon::{icon, icon_key};
 
-use super::{Collector, Control, Fonts, GpuProbe};
+use super::{Collector, Control, GpuProbe};
 use crate::telemetry::model::{Action, ActionError};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -61,13 +61,11 @@ pub fn run_elevated(action: &Action) -> Result<String, ActionError> {
     }
 }
 
-pub fn system_fonts() -> Fonts {
+/// For what the included typeface does not cover. Best first.
+pub fn system_fonts() -> Vec<PathBuf> {
     let t = Path::new("/usr/share/fonts/truetype");
     let ubuntu = ["ubuntu/UbuntuSans[wdth,wght].ttf", "ubuntu/Ubuntu[wdth,wght].ttf"].map(|f| t.join(f));
-    Fonts {
-        text: ubuntu.into_iter().chain([t.join("noto/NotoSans-Regular.ttf")]).collect(),
-        mono: vec![t.join("ubuntu/UbuntuSansMono[wght].ttf"), t.join("ubuntu/UbuntuMono[wght].ttf")],
-    }
+    ubuntu.into_iter().chain([t.join("noto/NotoSans-Regular.ttf")]).collect()
 }
 
 fn read(path: impl AsRef<Path>) -> Option<String> {

@@ -4,10 +4,19 @@
 //! busy, amber when it works, red when it is full. Red text is the only exception, for errors.
 
 use crate::config::{Config, Theme};
-use crate::platform::Fonts;
-use eframe::egui::{self, Color32, CornerRadius, FontData, FontDefinitions, FontFamily, FontId, Margin, Stroke, TextStyle};
+use eframe::egui::{self, Color32, CornerRadius, FontData, FontDefinitions, FontFamily, FontId, Margin, Shadow, Stroke, TextStyle};
 use std::path::PathBuf;
 use std::sync::{Arc, OnceLock};
+
+/// Distances and corners. Things stand on a grid of 4 points: boxes keep [`INSET`] from the edge
+/// of the window and text keeps [`EDGE`], so highlights, tabs and buttons all line up.
+pub const INSET: f32 = 8.0;
+pub const PAD: f32 = 12.0;
+pub const EDGE: f32 = INSET + PAD;
+/// Corner of a button or field. What lies inside of one is rounder by its margin less.
+pub const ROUND: f32 = 7.0;
+/// Text of controls and tables.
+pub const BODY: f32 = 13.5;
 
 type Ramp = [Color32; 4];
 
@@ -18,9 +27,14 @@ pub struct Palette {
     pub bg: Color32,
     /// The page.
     pub panel: Color32,
+    /// Menus, dialogs and notices, which float above the page.
+    pub float: Color32,
+    /// Fill of controls. Transparent, like the next two, so it suits every surface.
     pub raised: Color32,
     pub hover: Color32,
     pub border: Color32,
+    /// The moving part of a control.
+    pub thumb: Color32,
     pub text: Color32,
     pub muted: Color32,
     /// Switches, focus and the main button, with the text on them.
@@ -35,6 +49,11 @@ const fn hex(v: u32) -> Color32 {
     Color32::from_rgb((v >> 16) as u8, (v >> 8) as u8, v as u8)
 }
 
+/// White or black that covers `a` of 255.
+const fn veil(white: bool, a: u8) -> Color32 {
+    if white { Color32::from_rgba_premultiplied(a, a, a, a) } else { Color32::from_black_alpha(a) }
+}
+
 /// `(name, dark step, light step)`
 pub const ACCENTS: [(&str, Color32, Color32); 5] = [
     ("Graphite", DARK.text, LIGHT.text),
@@ -46,27 +65,31 @@ pub const ACCENTS: [(&str, Color32, Color32); 5] = [
 
 const DARK: Palette = Palette {
     dark: true,
-    bg: hex(0x1B1B1B),
-    panel: hex(0x262626),
-    raised: hex(0x323232),
-    hover: hex(0x3E3E3E),
-    border: hex(0x393939),
+    bg: hex(0x262626),
+    panel: hex(0x1C1C1C),
+    float: hex(0x2C2C2C),
+    raised: veil(true, 18),
+    hover: veil(true, 32),
+    border: veil(true, 20),
+    thumb: hex(0x5C5C5C),
     text: hex(0xEDEDEB),
-    muted: hex(0xA6A6A2),
+    muted: hex(0xB0B0AC),
     accent: hex(0xEDEDEB),
     on_accent: hex(0x1B1B1B),
     bad: hex(0xFF7A66),
-    cell: [hex(0x37322A), hex(0x65491A), hex(0x9C5413), hex(0xC03A16)],
+    cell: [hex(0x322D23), hex(0x65491A), hex(0x9C5413), hex(0xC03A16)],
     burn: [hex(0xCDBB88), hex(0xF0BC4C), hex(0xF0852A), hex(0xE84E22)],
 };
 
 const LIGHT: Palette = Palette {
     dark: false,
-    bg: hex(0xDCDCD9),
+    bg: hex(0xF3F3F2),
     panel: hex(0xFFFFFF),
-    raised: hex(0xEEEEEC),
-    hover: hex(0xE2E2DF),
-    border: hex(0xDADAD6),
+    float: hex(0xFFFFFF),
+    raised: veil(false, 13),
+    hover: veil(false, 24),
+    border: veil(false, 24),
+    thumb: hex(0xFFFFFF),
     text: hex(0x1C1C1B),
     muted: hex(0x5F5F5B),
     accent: hex(0x1C1C1B),
@@ -107,40 +130,66 @@ impl Palette {
     }
 
     pub fn selected(&self) -> Color32 {
-        self.hover.lerp_to_gamma(self.accent, if self.dark { 0.10 } else { 0.08 })
+        self.accent.gamma_multiply(if self.dark { 0.12 } else { 0.10 })
+    }
+
+    /// A soft shadow under something that floats `height` points above the page.
+    pub fn shadow(&self, height: u8) -> Shadow {
+        let color = Color32::from_black_alpha(if self.dark { 120 } else { 46 });
+        Shadow { offset: [0, height as i8], blur: height.saturating_mul(3), spread: 0, color }
+    }
+
+    /// The fine line around what floats.
+    pub fn rim(&self) -> Stroke {
+        Stroke::new(1.0, veil(self.dark, if self.dark { 30 } else { 28 }))
     }
 }
 
-pub fn apply(ctx: &egui::Context, p: &Palette) {
+/// `calm` leaves out all movement.
+pub fn apply(ctx: &egui::Context, p: &Palette, calm: bool) {
     ctx.set_theme(if p.dark { egui::Theme::Dark } else { egui::Theme::Light });
     ctx.all_styles_mut(|s| {
         let font = |size: f32| FontId::new(size, FontFamily::Proportional);
         s.text_styles = [
-            (TextStyle::Small, font(13.0)),
-            (TextStyle::Body, font(14.5)),
-            (TextStyle::Button, font(14.5)),
-            (TextStyle::Heading, strong(24.0)),
-            (TextStyle::Monospace, FontId::new(12.5, FontFamily::Monospace)),
+            (TextStyle::Small, font(12.0)),
+            (TextStyle::Body, font(BODY)),
+            (TextStyle::Button, font(BODY)),
+            (TextStyle::Heading, strong(22.0)),
+            (TextStyle::Monospace, FontId::new(12.0, FontFamily::Monospace)),
         ]
         .into();
-        s.spacing.item_spacing = egui::vec2(8.0, 6.0);
-        s.spacing.button_padding = egui::vec2(10.0, 3.0);
-        s.spacing.interact_size.y = 26.0;
-        s.spacing.menu_margin = Margin::same(4);
-        s.spacing.scroll = egui::style::ScrollStyle::thin();
+        s.spacing.item_spacing = egui::vec2(8.0, 8.0);
+        s.spacing.button_padding = egui::vec2(10.0, 4.0);
+        s.spacing.interact_size.y = 28.0;
+        s.spacing.menu_margin = Margin::same(5);
+        // Over the page, there only while someone scrolls or points at the list.
+        s.spacing.scroll = egui::style::ScrollStyle {
+            bar_width: 8.0,
+            floating_width: 6.0,
+            bar_outer_margin: 3.0,
+            handle_min_length: 36.0,
+            active_handle_opacity: 0.28,
+            interact_handle_opacity: 0.5,
+            active_background_opacity: 0.0,
+            interact_background_opacity: 0.0,
+            ..egui::style::ScrollStyle::floating()
+        };
+        s.spacing.scroll.kinetic.rubber_band = !calm;
         s.interaction.selectable_labels = false;
-        s.animation_time = 0.08;
+        s.animation_time = if calm { 0.0 } else { 0.14 };
 
         let v = &mut s.visuals;
         v.dark_mode = p.dark;
         v.override_text_color = None;
         v.panel_fill = p.panel;
-        v.window_fill = p.panel;
+        v.window_fill = p.float;
         v.extreme_bg_color = p.panel;
         v.faint_bg_color = p.raised;
-        v.window_stroke = Stroke::new(1.0, p.hover);
-        v.window_corner_radius = CornerRadius::same(4);
-        v.menu_corner_radius = CornerRadius::same(4);
+        v.window_stroke = p.rim();
+        v.window_corner_radius = CornerRadius::same(14);
+        v.menu_corner_radius = CornerRadius::same(ROUND as u8 + 4);
+        v.window_shadow = p.shadow(16);
+        v.popup_shadow = p.shadow(8);
         v.hyperlink_color = p.accent;
         v.selection.bg_fill = p.muted.gamma_multiply(0.45);
         v.selection.stroke = Stroke::new(1.0, p.text);
@@ -157,13 +206,15 @@ pub fn apply(ctx: &egui::Context, p: &Palette) {
             w.weak_bg_fill = fill;
             w.fg_stroke = Stroke::new(1.0, p.text);
             w.bg_stroke = Stroke::NONE;
-            w.corner_radius = CornerRadius::same(3);
+            w.corner_radius = CornerRadius::same(ROUND as u8 - 1);
             w.expansion = 0.0;
         }
         v.widgets.noninteractive.bg_stroke = Stroke::new(1.0, p.border);
         v.table.striped = false;
-        v.table.hovered_row_fill = Some(p.raised);
-        v.table.selected_row_fill = Some(p.selected());
+        // The rows have rounded highlights of their own.
+        v.indent_has_left_vline = false;
+        v.table.hovered_row_fill = Some(Color32::TRANSPARENT);
+        v.table.selected_row_fill = Some(Color32::TRANSPARENT);
         v.table.header_stroke = Stroke::new(1.0, p.border);
         v.table.resize_stroke = Some(Stroke::new(1.0, Color32::TRANSPARENT));
     });
@@ -174,18 +225,14 @@ pub fn strong(size: f32) -> FontId {
     FontId::new(size, FontFamily::Name("strong".into()))
 }
 
-/// Barlow for what the app says, on every system. The desktop's own typeface follows it, for
+/// Inter for what the app says, on every system. The desktop's own typeface follows it, for
 /// program names in other scripts. The digits of these files all have the same width.
-pub fn fonts(system: impl FnOnce() -> Fonts) -> FontDefinitions {
-    const TEXT: &[u8] = include_bytes!("../../packaging/fonts/Barlow-Medium.ttf");
-    const STRONG: &[u8] = include_bytes!("../../packaging/fonts/Barlow-SemiBold.ttf");
+pub fn fonts(system: impl FnOnce() -> Vec<PathBuf>) -> FontDefinitions {
+    const TEXT: &[u8] = include_bytes!("../../packaging/fonts/Inter-Text.ttf");
+    const STRONG: &[u8] = include_bytes!("../../packaging/fonts/Inter-SemiBold.ttf");
     // Read once and kept, because every reopened window needs them again.
-    static FILES: OnceLock<[Option<&'static [u8]>; 2]> = OnceLock::new();
-    let [other, mono] = *FILES.get_or_init(|| {
-        let first = |files: &[PathBuf]| files.iter().find_map(|f| Some(&*std::fs::read(f).ok()?.leak()));
-        let f = system();
-        [first(&f.text), first(&f.mono)]
-    });
+    static OTHER: OnceLock<Option<&'static [u8]>> = OnceLock::new();
+    let other = *OTHER.get_or_init(|| system().iter().find_map(|f| Some(&*std::fs::read(f).ok()?.leak())));
     let mut defs = FontDefinitions::default();
     let mut add = |name: &str, bytes: Option<&'static [u8]>| {
         bytes.map(|b| {
@@ -194,12 +241,11 @@ pub fn fonts(system: impl FnOnce() -> Fonts) -> FontDefinitions {
         })
     };
     let (text, bold) = (add("text", Some(TEXT)), add("strong", Some(STRONG)));
-    let (other, mono) = (add("system", other), add("mono", mono));
+    let other = add("system", other);
     let last = defs.families.get(&FontFamily::Proportional).cloned().unwrap_or_default();
     let family = |first: Option<String>| first.into_iter().chain(other.clone()).chain(last.clone()).collect::<Vec<_>>();
     defs.families.insert(FontFamily::Proportional, family(text));
     defs.families.insert(FontFamily::Name("strong".into()), family(bold));
-    defs.families.entry(FontFamily::Monospace).or_default().splice(0..0, mono);
     defs
 }
 
@@ -225,8 +271,12 @@ mod tests {
                 let c = contrast(p.text, p.cell(i as f32 / 20.0));
                 assert!(c >= 4.5, "load {i}: {c}");
             }
-            for back in [p.bg, p.panel, p.raised] {
-                assert!(contrast(p.muted, back) >= 4.5 && contrast(p.bad, back) >= 4.5);
+            for back in [p.bg, p.panel, p.float] {
+                for fill in [Color32::TRANSPARENT, p.raised, p.selected()] {
+                    let back = back.blend(fill);
+                    assert!(contrast(p.muted, back) >= 4.5 && contrast(p.text, back) >= 7.0, "{back:?}");
+                }
+                assert!(contrast(p.bad, back) >= 4.5);
             }
         }
         for (i, (name, ..)) in ACCENTS.iter().enumerate() {

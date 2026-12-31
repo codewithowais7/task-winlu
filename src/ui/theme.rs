@@ -4,7 +4,7 @@
 //! busy, amber when it works, red when it is full. Red text is the only exception, for errors.
 
 use crate::config::{Config, Theme};
-use crate::platform;
+use crate::platform::{self, Wishes};
 use eframe::egui::{self, Color32, CornerRadius, FontData, FontDefinitions, FontFamily, FontId, Margin, Shadow, Stroke, TextStyle};
 use std::path::PathBuf;
 use std::sync::mpsc::{Receiver, Sender, channel};
@@ -180,6 +180,7 @@ pub fn apply(ctx: &egui::Context, p: &Palette, calm: bool) {
         s.spacing.scroll.kinetic.rubber_band = !calm;
         s.interaction.selectable_labels = false;
         s.animation_time = if calm { 0.0 } else { 0.14 };
+        s.scroll_animation = if calm { egui::style::ScrollAnimation::none() } else { egui::style::ScrollAnimation::default() };
 
         let v = &mut s.visuals;
         v.dark_mode = p.dark;
@@ -252,11 +253,11 @@ pub fn fonts(system: impl FnOnce() -> Vec<PathBuf>) -> FontDefinitions {
     defs
 }
 
-/// Dark or light as the desktop wishes. On Linux the window library does not know.
+/// Follows what the user wishes for all programs. The window library knows little of it.
 pub struct Desktop {
-    tell: Sender<bool>,
-    answer: Receiver<bool>,
-    dark: Option<bool>,
+    tell: Sender<Wishes>,
+    answer: Receiver<Wishes>,
+    wishes: Wishes,
 }
 
 impl Desktop {
@@ -264,35 +265,39 @@ impl Desktop {
     /// theme. That takes a few milliseconds.
     pub fn new(ctx: &egui::Context, needed: bool) -> Self {
         let (tell, answer) = channel();
-        let mut d = Self { tell, answer, dark: None };
-        if d.ask(ctx) && needed {
-            d.dark = d.answer.recv_timeout(Duration::from_millis(150)).ok();
+        let mut d = Self { tell, answer, wishes: Wishes::default() };
+        d.ask(ctx);
+        if needed {
+            d.wishes = d.answer.recv_timeout(Duration::from_millis(150)).unwrap_or_default();
         }
         d
     }
 
-    /// Returns whether an answer may come.
-    fn ask(&self, ctx: &egui::Context) -> bool {
+    fn ask(&self, ctx: &egui::Context) {
         let (tell, ctx) = (self.tell.clone(), ctx.clone());
-        if cfg!(target_os = "linux") {
-            std::thread::spawn(move || {
-                if let Some(dark) = platform::prefers_dark() {
-                    _ = tell.send(dark);
-                    ctx.request_repaint();
-                }
-            });
-        }
-        cfg!(target_os = "linux")
+        let ask = move || {
+            _ = tell.send(platform::wishes());
+            ctx.request_repaint();
+        };
+        // On Linux another program has to answer.
+        if cfg!(target_os = "linux") { _ = std::thread::spawn(ask) } else { ask() }
     }
 
-    /// Passes the wish on to egui. Asks again when the user comes back to the window, perhaps
+    /// The user wishes for less motion.
+    pub fn calm(&self) -> bool {
+        self.wishes.calm == Some(true)
+    }
+
+    /// Passes the theme on to egui. Asks again when the user comes back to the window, perhaps
     /// from the settings of the system.
     pub fn follow(&mut self, ctx: &egui::Context, input: &mut egui::RawInput) {
         if input.events.contains(&egui::Event::WindowFocused(true)) {
             self.ask(ctx);
         }
-        self.dark = self.answer.try_iter().last().or(self.dark);
-        if let Some(dark) = self.dark {
+        for new in self.answer.try_iter() {
+            self.wishes = Wishes { dark: new.dark.or(self.wishes.dark), calm: new.calm.or(self.wishes.calm) };
+        }
+        if let Some(dark) = self.wishes.dark {
             input.system_theme = Some(if dark { egui::Theme::Dark } else { egui::Theme::Light });
         }
     }
@@ -305,17 +310,50 @@ mod tests {
     #[test]
     fn the_wish_of_the_desktop_reaches_egui() {
         let (tell, answer) = channel();
-        let mut d = Desktop { tell: tell.clone(), answer, dark: None };
-        let mut theme = || {
+        let mut d = Desktop { tell: tell.clone(), answer, wishes: Wishes::default() };
+        let mut follow = |dark, calm| {
+            tell.send(Wishes { dark, calm }).unwrap();
             let mut input = egui::RawInput::default();
             d.follow(&egui::Context::default(), &mut input);
-            input.system_theme
+            (input.system_theme, d.calm())
         };
-        assert_eq!(theme(), None);
-        tell.send(false).unwrap();
-        assert_eq!([theme(), theme()], [Some(egui::Theme::Light); 2]);
-        tell.send(true).unwrap();
-        assert_eq!(theme(), Some(egui::Theme::Dark));
+        let (light, dark) = (Some(egui::Theme::Light), Some(egui::Theme::Dark));
+        assert_eq!(follow(None, None), (None, false));
+        assert_eq!(follow(Some(false), Some(true)), (light, true));
+        // It did not answer this time. That is no new wish.
+        assert_eq!(follow(None, None), (light, true));
+        assert_eq!(follow(Some(true), Some(false)), (dark, false));
+    }
+
+    #[test]
+    fn a_list_jumps_to_a_row_when_less_motion_is_wished() {
+        let p = Palette::pick(&Config::default(), true);
+        // How far a list is right after a key sent it to its end, which is at 1700.
+        let list = |calm: bool| {
+            let ctx = egui::Context::default();
+            // The wish may change while the window is open.
+            for calm in [!calm, calm] {
+                apply(&ctx, &p, calm);
+            }
+            let mut at = 0.0;
+            for i in 0..3 {
+                let screen_rect = Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(400.0, 300.0)));
+                let input = egui::RawInput { time: Some(f64::from(i) / 60.0), screen_rect, ..Default::default() };
+                let out = ctx.run_ui(input, |ui| {
+                    let list = egui::ScrollArea::vertical().show(ui, |ui| {
+                        let (_, all) = ui.allocate_space(egui::vec2(100.0, 2000.0));
+                        if i == 1 {
+                            ui.scroll_to_rect(all.with_min_y(all.bottom() - 1.0), None);
+                        }
+                    });
+                    at = list.state.clamped_offset().y;
+                });
+                out.drop_without_applying_deltas();
+            }
+            at
+        };
+        assert!((0.0..500.0).contains(&list(false)), "glides, now at {}", list(false));
+        assert!(list(true) > 1600.0, "is there at once, not at {}", list(true));
     }
 
     fn contrast(a: Color32, b: Color32) -> f32 {

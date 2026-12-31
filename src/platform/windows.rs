@@ -10,7 +10,7 @@ mod sockets;
 
 pub use icon::{icon, icon_key};
 
-use super::{Collector, Control, GpuProbe};
+use super::{Collector, Control, GpuProbe, Wishes};
 use crate::telemetry::model::{Action, ActionError};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use std::path::PathBuf;
@@ -124,11 +124,11 @@ pub fn title_bar(window: &impl HasWindowHandle, back: [u8; 3], text: [u8; 3]) {
     }
 }
 
-pub fn calm() -> bool {
+pub fn wishes() -> Wishes {
     let mut on: BOOL = 1;
     // SAFETY: this setting is one BOOL, and the pointer is to a live local.
     unsafe { SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, (&raw mut on).cast(), 0) };
-    on == 0
+    Wishes { dark: None, calm: Some(on == 0) }
 }
 
 /// Kernel handle that closes itself.

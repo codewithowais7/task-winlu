@@ -9,7 +9,7 @@ mod sockets;
 
 pub use icon::{icon, icon_key};
 
-use super::{Collector, Control, GpuProbe};
+use super::{Collector, Control, GpuProbe, Wishes};
 use crate::telemetry::model::{Action, ActionError};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -61,19 +61,23 @@ pub fn run_elevated(action: &Action) -> Result<String, ActionError> {
     }
 }
 
-/// Whether the desktop asks for dark windows. The portal knows it on GNOME, KDE and others.
-pub fn prefers_dark() -> Option<bool> {
+/// What the user set for all programs. The portal knows it on GNOME, KDE and others.
+pub fn wishes() -> Wishes {
     let portal = ["org.freedesktop.portal.Desktop", "/org/freedesktop/portal/desktop", "org.freedesktop.portal.Settings"];
     let mut c = Command::new("busctl");
-    c.args(["--user", "--timeout=2", "call"]).args(portal);
-    c.args(["Read", "ss", "org.freedesktop.appearance", "color-scheme"]).stdin(Stdio::null());
-    says_dark(&String::from_utf8_lossy(&c.output().ok()?.stdout))
+    c.args(["--user", "--timeout=2", "--json=short", "call"]).args(portal);
+    c.args(["ReadAll", "as", "2", "org.freedesktop.appearance", "org.gnome.desktop.interface"]).stdin(Stdio::null());
+    c.output().map(|o| read_wishes(&String::from_utf8_lossy(&o.stdout))).unwrap_or_default()
 }
 
-/// Reads an answer such as `v v u 1`. 1 stands for dark, 2 for light and 0 for no wish.
-fn says_dark(answer: &str) -> Option<bool> {
-    let wish: u32 = answer.trim().rsplit(' ').next()?.parse().ok()?;
-    Some(wish == 1)
+fn read_wishes(answer: &str) -> Wishes {
+    let all: serde_json::Value = serde_json::from_str(answer).unwrap_or_default();
+    let get = |group: &str, key: &str| &all["data"][0][group][key]["data"];
+    // 1 is a wish for dark windows or less motion, 0 is no wish and 2 one for light windows.
+    let wish = |key: &str| get("org.freedesktop.appearance", key).as_u64().map(|v| v == 1);
+    // GNOME has two settings against motion, and one does not change the other.
+    let still = get("org.gnome.desktop.interface", "enable-animations").as_bool().map(|on| !on);
+    Wishes { dark: wish("color-scheme"), calm: [wish("reduced-motion"), still].into_iter().flatten().reduce(|a, b| a || b) }
 }
 
 /// For what the included typeface does not cover. Best first.
@@ -148,8 +152,23 @@ mod tests {
     use super::*;
 
     #[test]
-    fn only_a_clear_wish_makes_windows_dark() {
-        assert_eq!(["v v u 1\n", "v v u 0\n", "v u 2\n", ""].map(says_dark), [Some(true), Some(false), Some(false), None]);
+    fn wishes_of_the_desktop() {
+        let answer = |look: &str, gnome: &str| {
+            let groups = format!(r#"{{"org.freedesktop.appearance":{{{look}}},"org.gnome.desktop.interface":{{{gnome}}}}}"#);
+            read_wishes(&format!(r#"{{"type":"a{{sa{{sv}}}}","data":[{groups}]}}"#))
+        };
+        let wishes = |dark, calm| Wishes { dark, calm };
+        let (dark, light) = (r#""color-scheme":{"type":"u","data":1}"#, r#""color-scheme":{"type":"u","data":2}"#);
+        let (moves, still) = (r#""reduced-motion":{"type":"u","data":0}"#, r#""reduced-motion":{"type":"u","data":1}"#);
+        let (on, off) = (r#""enable-animations":{"type":"b","data":true}"#, r#""enable-animations":{"type":"b","data":false}"#);
+        assert_eq!(answer(&format!("{dark},{moves}"), on), wishes(Some(true), Some(false)));
+        assert_eq!(answer(&format!("{light},{still}"), on), wishes(Some(false), Some(true)));
+        // GNOME has two settings against movement. One does not change the other.
+        assert_eq!(answer(&format!("{dark},{moves}"), off), wishes(Some(true), Some(true)));
+        // Before GNOME 50 there was only the second one, and other desktops may have none.
+        assert_eq!(answer(dark, off), wishes(Some(true), Some(true)));
+        assert_eq!(answer(r#""color-scheme":{"type":"u","data":0}"#, ""), wishes(Some(false), None));
+        assert_eq!(["", "Call failed", "{}", r#"{"data":[]}"#].map(read_wishes), [Wishes::default(); 4]);
     }
 
     #[test]

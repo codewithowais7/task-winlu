@@ -191,12 +191,10 @@ impl State {
 pub struct App<'a> {
     st: &'a mut State,
     pal: Palette,
-    applied: Option<(bool, usize, u32)>,
+    applied: Option<(bool, usize, u32, bool)>,
     on_top: bool,
     wheel: scroll::Wheel,
     desktop: theme::Desktop,
-    /// The system asks for less motion.
-    calm: bool,
 }
 
 impl<'a> App<'a> {
@@ -209,16 +207,17 @@ impl<'a> App<'a> {
         st.exit = Exit::Quit;
         let pal = Palette::pick(&st.cfg, true);
         let desktop = theme::Desktop::new(&cc.egui_ctx, st.cfg.theme == crate::config::Theme::System);
-        Self { st, pal, applied: None, on_top: false, wheel: scroll::Wheel::default(), desktop, calm: platform::calm() }
+        Self { st, pal, applied: None, on_top: false, wheel: scroll::Wheel::default(), desktop }
     }
 
     fn style(&mut self, ctx: &egui::Context, window: &eframe::Frame) {
         let system_dark = ctx.system_theme() != Some(egui::Theme::Light);
         self.pal = Palette::pick(&self.st.cfg, system_dark);
-        let now = (self.pal.dark, self.st.cfg.accent, self.st.cfg.zoom.to_bits());
+        let calm = self.desktop.calm();
+        let now = (self.pal.dark, self.st.cfg.accent, self.st.cfg.zoom.to_bits(), calm);
         if self.applied != Some(now) {
             self.applied = Some(now);
-            theme::apply(ctx, &self.pal, self.calm);
+            theme::apply(ctx, &self.pal, calm);
             platform::title_bar(ctx, window, self.pal.dark, [self.pal.bg, self.pal.text]);
             ctx.set_zoom_factor(self.st.cfg.zoom);
         }
@@ -476,7 +475,7 @@ impl<'a> App<'a> {
     fn toasts(&mut self, ctx: &egui::Context) {
         const IN: f32 = 0.22;
         const OUT: f32 = 0.16;
-        let (p, st) = (self.pal, &mut *self.st);
+        let (p, calm, st) = (self.pal, self.desktop.calm(), &mut *self.st);
         let now = Instant::now();
         st.toasts.retain(|t| t.until > now);
         let Some(next) = st.toasts.iter().map(|t| t.until).min() else { return };
@@ -487,7 +486,7 @@ impl<'a> App<'a> {
         area.anchor(egui::Align2::RIGHT_BOTTOM, vec2(-PAD, -56.0)).show(ctx, |ui| {
             for t in st.toasts.iter().rev().take(4) {
                 let (age, left) = ((now - t.born).as_secs_f32(), (t.until - now).as_secs_f32());
-                let (come, stay) = if self.calm { (1.0, 1.0) } else { (egui::emath::easing::cubic_out((age / IN).min(1.0)), (left / OUT).min(1.0)) };
+                let (come, stay) = if calm { (1.0, 1.0) } else { (egui::emath::easing::cubic_out((age / IN).min(1.0)), (left / OUT).min(1.0)) };
                 if come * stay < 1.0 {
                     ctx.request_repaint();
                 }

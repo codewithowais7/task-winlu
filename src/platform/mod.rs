@@ -3,6 +3,7 @@
 use crate::telemetry::model::*;
 use eframe::egui;
 use std::collections::HashMap;
+use std::sync::{Mutex, PoisonError};
 
 mod nvidia;
 mod picture;
@@ -36,6 +37,22 @@ pub fn title_bar(ctx: &egui::Context, window: &eframe::Frame, dark: bool, [back,
         let _ = (window, back, text);
         let theme = if dark { egui::SystemTheme::Dark } else { egui::SystemTheme::Light };
         ctx.send_viewport_cmd(egui::ViewportCommand::SetTheme(theme));
+    }
+}
+
+static LAST: Mutex<Option<Box<dyn FnOnce() + Send>>> = Mutex::new(None);
+
+/// Keeps `last` for the end of the program: for `finish`, or for when the user signs out, shuts
+/// down or stops it.
+pub fn on_end(last: impl FnOnce() + Send + 'static) {
+    *LAST.lock().unwrap_or_else(PoisonError::into_inner) = Some(Box::new(last));
+    os::watch_end();
+}
+
+/// Does what was kept for the end. Whoever comes second waits until it is done.
+pub fn finish() {
+    if let Some(last) = LAST.lock().unwrap_or_else(PoisonError::into_inner).take() {
+        last();
     }
 }
 

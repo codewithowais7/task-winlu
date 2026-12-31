@@ -2,6 +2,7 @@
 
 mod collect;
 mod control;
+mod end;
 mod first;
 mod gpu;
 mod icon;
@@ -9,6 +10,7 @@ mod pdh;
 mod registry;
 mod sockets;
 
+pub use end::watch_end;
 pub use first::first_copy;
 pub use icon::{icon, icon_key};
 

@@ -29,6 +29,7 @@ pub struct Shared {
     interval_ms: AtomicU64,
     visible: AtomicBool,
     persist: AtomicBool,
+    saving: Mutex<()>,
     ctx: Mutex<Option<eframe::egui::Context>>,
 }
 
@@ -71,6 +72,16 @@ impl Shared {
             c.request_repaint();
         }
     }
+    /// Writes the history to its file, if the user wants to keep it.
+    pub fn save_history(&self) {
+        let Some(path) = persist::path().filter(|_| self.persist.load(Relaxed)) else { return };
+        // The end of the session can come while another thread is saving.
+        let _one_at_a_time = lock(&self.saving);
+        let bytes = persist::encode(&self.history.read().unwrap_or_else(PoisonError::into_inner));
+        if let Err(e) = persist::write_atomic(&path, &bytes) {
+            eprintln!("taskdeck: cannot save history: {e}");
+        }
+    }
     fn interval(&self) -> Duration {
         let set = Duration::from_millis(self.interval_ms.load(Relaxed));
         if self.visible.load(Relaxed) { set } else { set.max(HIDDEN_INTERVAL) }
@@ -94,6 +105,7 @@ impl Engine {
             interval_ms: AtomicU64::new(interval_ms),
             visible: AtomicBool::new(true),
             persist: AtomicBool::new(persist_history),
+            saving: Mutex::default(),
             ctx: Mutex::default(),
         });
         let (jobs, jobs_rx) = unbounded();
@@ -162,25 +174,11 @@ impl Engine {
             s.repaint();
         });
     }
-
-    pub fn save_history(&self) {
-        if self.shared.persist.load(Relaxed) {
-            save(&self.shared);
-        }
-    }
 }
 
 fn spawn(name: &str, f: impl FnOnce() + Send + 'static) {
     if let Err(e) = std::thread::Builder::new().name(name.into()).stack_size(512 * 1024).spawn(f) {
         eprintln!("taskdeck: cannot start {name} thread: {e}");
-    }
-}
-
-fn save(s: &Shared) {
-    let Some(path) = persist::path() else { return };
-    let bytes = persist::encode(&s.history.read().unwrap_or_else(PoisonError::into_inner));
-    if let Err(e) = persist::write_atomic(&path, &bytes) {
-        eprintln!("taskdeck: cannot save history: {e}");
     }
 }
 
@@ -245,8 +243,8 @@ fn sampler(s: &Shared, wake: &Receiver<()>) {
         }
         if last_save.elapsed() > AUTOSAVE {
             last_save = Instant::now();
+            s.save_history();
             if s.persist.load(Relaxed) {
-                save(s);
                 older = None;
             }
         }

@@ -3,11 +3,13 @@
 mod collect;
 mod control;
 mod desktop;
+mod end;
 mod first;
 mod gpu;
 mod icon;
 mod sockets;
 
+pub use end::watch_end;
 pub use first::first_copy;
 pub use icon::{icon, icon_key};
 

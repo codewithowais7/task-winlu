@@ -62,6 +62,8 @@ fn window() -> eframe::Result {
     let hidden = cfg.start_minimized;
     let mut st = State::new(Engine::start(cfg.interval_ms, cfg.persist_history), cfg);
     bell.listen(st.show_from_outside());
+    let shared = st.engine.shared.clone();
+    platform::on_end(move || shared.save_history());
     if hidden && st.tray.is_some() {
         st.exit = Exit::Tray;
         st.engine.attach(None);
@@ -85,7 +87,7 @@ fn window() -> eframe::Result {
         let result = eframe::run_native("Taskdeck", options, Box::new(|cc| Ok(Box::new(App::new(cc, &mut st)))));
         st.engine.attach(None);
         if let Err(e) = result {
-            st.engine.save_history();
+            platform::finish();
             eprintln!("taskdeck: cannot open a window: {e}");
             return Err(e);
         }
@@ -94,6 +96,6 @@ fn window() -> eframe::Result {
         }
     }
     st.cfg.save();
-    st.engine.save_history();
+    platform::finish();
     Ok(())
 }

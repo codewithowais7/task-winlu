@@ -2,7 +2,7 @@
 
 use super::icons::{self, Icon};
 use super::motion;
-use super::theme::{BODY, INSET, PAD, Palette, ROUND, strong};
+use super::theme::{BODY, EDGE, INSET, PAD, Palette, ROUND, strong};
 use crate::telemetry::history::Point;
 use eframe::egui::text::{LayoutJob, TextWrapping};
 use eframe::egui::{self, Align, Align2, Color32, FontId, Layout, Mesh, Rect, Response, RichText, Sense, Shape, Stroke, StrokeKind, Ui, pos2, vec2};
@@ -208,6 +208,11 @@ fn fact(ui: &mut Ui, p: &Palette, k: &str, v: &str, width: f32) {
             ui.add(egui::Label::new(RichText::new(v).color(p.text)).truncate().selectable(true)).on_hover_text(v);
         });
     });
+}
+
+/// Content that ends before the right edge, so that a scroll bar at the edge does not cover it.
+pub fn beside_bar<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
+    egui::Frame::new().inner_margin(egui::Margin { right: EDGE as i8, ..egui::Margin::ZERO }).show(ui, add).inner
 }
 
 pub fn empty(ui: &mut Ui, p: &Palette, title: &str, hint: &str) {

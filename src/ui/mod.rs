@@ -563,12 +563,8 @@ impl eframe::App for App<'_> {
         self.status(ui);
         let (p, st) = (self.pal, &mut *self.st);
         inspector::show(ui, &p, st);
-        // Tables and lists reach the edges of the window.
-        let margin = match st.page {
-            Page::Performance => Margin { left: 0, right: EDGE as i8, top: 0, bottom: 0 },
-            _ => Margin::ZERO,
-        };
-        let frame = egui::Frame::new().fill(p.panel).inner_margin(margin);
+        // Every page reaches the edges of the window.
+        let frame = egui::Frame::new().fill(p.panel);
         egui::CentralPanel::default().frame(frame).show(ui, |ui| {
             if st.snap.seq == 0 {
                 ui.centered_and_justified(egui::Ui::spinner);

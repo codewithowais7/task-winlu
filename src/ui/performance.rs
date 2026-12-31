@@ -317,8 +317,9 @@ pub fn show(ui: &mut Ui, p: &Palette, st: &mut State) {
     let frame = egui::Frame::new().inner_margin(egui::Margin { left: EDGE as i8, right: 0, top: 16, bottom: 0 });
     egui::CentralPanel::default().frame(frame).show(ui, |ui| {
         let panel = &list[at];
-        head(ui, p, st, panel, snap.time);
-        egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
+        widgets::beside_bar(ui, |ui| head(ui, p, st, panel, snap.time));
+        let area = egui::ScrollArea::vertical().auto_shrink(false);
+        area.show(ui, |ui| widgets::beside_bar(ui, |ui| {
             let main = (ui.available_height() - 220.0).clamp(200.0, 560.0);
             if panel.id == "cpu" && st.cfg.per_core {
                 cores(ui, p, st, &snap);
@@ -343,7 +344,7 @@ pub fn show(ui: &mut Ui, p: &Palette, st: &mut State) {
             ui.add_space(INSET);
             widgets::facts(ui, p, &panel.facts);
             ui.add_space(EDGE);
-        });
+        }));
     });
 }
 

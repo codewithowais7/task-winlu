@@ -48,11 +48,11 @@ pub fn show(ui: &mut Ui, p: &Palette, st: &mut State) {
     }
     let snap = st.snap.clone();
     let proc = snap.procs.iter().find(|q| q.pid == target.pid && q.start == target.start);
-    let frame = egui::Frame::new().fill(p.bg.lerp_to_gamma(p.panel, 0.5)).inner_margin(egui::Margin { left: EDGE as i8, right: EDGE as i8, top: 14, bottom: 0 });
+    let frame = egui::Frame::new().fill(p.bg.lerp_to_gamma(p.panel, 0.5)).inner_margin(egui::Margin { left: EDGE as i8, right: 0, top: 14, bottom: 0 });
     let panel = egui::Panel::right("inspector").default_size(348.0).min_size(288.0).max_size(560.0).drag_to_open(false).frame(frame);
     let mut open = st.inspector.open;
     let shown = panel.show_collapsible(ui, &mut open, |ui| {
-        ui.horizontal(|ui| {
+        widgets::beside_bar(ui, |ui| ui.horizontal(|ui| {
             ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
                 if widgets::icon_button(ui, p, Icon::Close, "Close (Esc)").clicked() {
                     st.inspector.close();
@@ -67,12 +67,13 @@ pub fn show(ui: &mut Ui, p: &Palette, st: &mut State) {
                     ui.add(egui::Label::new(RichText::new(&target.name).font(strong(16.0)).color(p.text)).truncate());
                 });
             });
-        });
+        }));
         let Some(q) = proc else {
             ui.label(RichText::new("This process has ended.").color(p.muted));
             return;
         };
-        egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
+        let area = egui::ScrollArea::vertical().auto_shrink(false);
+        area.show(ui, |ui| widgets::beside_bar(ui, |ui| {
             let mut items = vec![
                 ("PID", q.pid.to_string()),
                 ("Status", q.state.label().into()),
@@ -126,7 +127,7 @@ pub fn show(ui: &mut Ui, p: &Palette, st: &mut State) {
             let note = d.env_note.as_deref().unwrap_or("Empty.");
             section(ui, p, "Environment", d.env.len(), false, |ui| list(ui, p, &d.env, note));
             ui.add_space(EDGE);
-        });
+        }));
     });
     // Dragging the edge far enough to the right also closes it.
     st.inspector.open &= open;

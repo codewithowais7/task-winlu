@@ -266,7 +266,7 @@ pub fn figures(ui: &mut Ui, p: &Palette, items: &[Figure]) {
 }
 
 /// Height of a line in a table of facts.
-const LINE: f32 = 25.0;
+const LINE: f32 = 28.0;
 
 /// Columns and their width in a table of facts. What it says decides how many there are.
 fn table_cols(ui: &Ui, inner: f32, items: &[(&str, String)]) -> (usize, f32) {
@@ -294,6 +294,7 @@ pub fn table(ui: &mut Ui, p: &Palette, items: &[(&str, String)]) {
         let (cols, width) = table_cols(ui, ui.available_width(), items);
         let rows = items.len().div_ceil(cols);
         ui.spacing_mut().item_spacing = vec2(GAP, 0.0);
+        ui.spacing_mut().interact_size.y = LINE;
         for y in 0..rows {
             ui.horizontal(|ui| {
                 for (k, v) in items.iter().skip(y).step_by(rows) {
@@ -508,6 +509,24 @@ pub mod tests {
         let long = "a value that is much too long for the little room that it has in a table of facts";
         assert_eq!([long, "30.0 MB"].map(|v| times(v, table)), [2, 1], "in its place, and once more if that is not enough");
         assert_eq!([long, "30.0 MB"].map(|v| times(v, facts)), [2, 1]);
+    }
+
+    #[test]
+    fn a_page_knows_how_tall_its_cards_get_before_it_draws_them() {
+        let p = Palette::pick(&Config::default(), true, None);
+        let facts: Vec<_> = (0..12).map(|i| ("A name", format!("{i} of something"))).collect();
+        let tiles: Vec<Figure> = (0..9).map(|i| ("A name", i.to_string(), String::new())).collect();
+        resting("A name", |_, ui| {
+            crate::ui::theme::apply(ui.ctx(), &p, true);
+            for n in 1..=12 {
+                let r = ui.scope(|ui| table(ui, &p, &facts[..n])).response.rect;
+                assert_eq!(r.height(), table_height(ui, &facts[..n]), "{n} facts");
+            }
+            for n in 1..=9 {
+                let r = ui.scope(|ui| figures(ui, &p, &tiles[..n])).response.rect;
+                assert_eq!(r.height(), figures_height(ui, &tiles[..n]), "{n} figures");
+            }
+        });
     }
 
     #[test]

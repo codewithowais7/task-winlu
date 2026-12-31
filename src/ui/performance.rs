@@ -321,7 +321,7 @@ const SMALL: f32 = 90.0;
 /// What a chart needs besides its height: its name and the edge of its card.
 const AROUND: f32 = 40.0;
 /// Height of the card with the bar of what fills the memory.
-const COMPOSITION: f32 = 58.0;
+const COMPOSITION: f32 = 60.0;
 
 pub fn show(ui: &mut Ui, p: &Palette, st: &mut State) {
     let snap = st.snap.clone();

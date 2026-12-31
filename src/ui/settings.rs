@@ -1,9 +1,9 @@
 //! Settings page.
 
-use super::theme::{ACCENTS, BODY, EDGE, PAD, Palette, strong};
+use super::theme::{ACCENTS, BODY, EDGE, PAD, Palette, ROUND, strong};
 use super::{Dialog, State, format as f, native_wayland, scroll, widgets};
 use crate::config::Theme;
-use crate::platform;
+use crate::platform::{self, SHORTCUT, SHORTCUT_NOTE, Shortcut};
 use crate::telemetry::model::Action;
 use eframe::egui::{self, Align, RichText, Sense, Stroke, Ui, vec2};
 
@@ -35,11 +35,10 @@ fn row(ui: &mut Ui, p: &Palette, title: &str, note: &str, control: impl FnOnce(&
 /// A titled part of the page: related rows on one surface.
 fn group(ui: &mut Ui, p: &Palette, title: &str, body: impl FnOnce(&mut Ui)) {
     ui.add_space(EDGE);
-    ui.horizontal(|ui| {
-        ui.add_space(16.0);
-        ui.label(RichText::new(title).font(strong(BODY)).color(p.text));
-    });
-    egui::Frame::new().fill(p.raised.gamma_multiply(0.7)).corner_radius(10).inner_margin(egui::Margin::symmetric(16, 0)).show(ui, |ui| {
+    ui.label(RichText::new(title).font(strong(BODY)).color(p.text));
+    ui.add_space(2.0);
+    let frame = egui::Frame::new().fill(p.raised.gamma_multiply(0.6)).stroke(Stroke::new(1.0, p.border.gamma_multiply(0.7))).corner_radius(ROUND);
+    frame.inner_margin(egui::Margin::symmetric(16, 0)).show(ui, |ui| {
         ui.set_min_width(ui.available_width());
         ui.spacing_mut().item_spacing.y = 0.0;
         body(ui);
@@ -70,11 +69,10 @@ pub fn show(ui: &mut Ui, p: &Palette, st: &mut State) {
                         let themes = [(Theme::Dark, "Dark"), (Theme::Light, "Light"), (Theme::System, "System")];
                         widgets::choice(ui, p, &mut st.cfg.theme, &themes);
                     });
-                    row(ui, p, "Accent colour", "", |ui| {
-                        for (i, (name, dark, light)) in ACCENTS.iter().enumerate().rev() {
+                    row(ui, p, "Accent colour", "The first one follows the colour of your desktop", |ui| {
+                        for (i, (name, _)) in ACCENTS.iter().enumerate().rev() {
                             let (rect, r) = ui.allocate_exact_size(vec2(24.0, 24.0), Sense::click());
-                            let color = if p.dark { *dark } else { *light };
-                            ui.painter().circle_filled(rect.center(), 7.0, color);
+                            ui.painter().circle_filled(rect.center(), 7.0, p.sample(i, st.accent));
                             if st.cfg.accent == i {
                                 ui.painter().circle_stroke(rect.center(), 10.0, Stroke::new(1.5, p.text));
                             }
@@ -91,6 +89,21 @@ pub fn show(ui: &mut Ui, p: &Palette, st: &mut State) {
                 });
 
                 group(ui, p, "Behaviour", |ui| {
+                    let (note, can) = match &st.shortcut {
+                        None => (SHORTCUT_NOTE.to_owned(), false),
+                        Some(Shortcut::On | Shortcut::Off) => (SHORTCUT_NOTE.to_owned(), true),
+                        Some(Shortcut::Taken(who)) => (format!("{who} already has these keys. Free them there first."), false),
+                        Some(Shortcut::Unavailable(why)) => (why.clone(), false),
+                    };
+                    row(ui, p, &format!("Open with {SHORTCUT}"), &note, |ui| {
+                        ui.add_enabled_ui(can, |ui| {
+                            let mut on = st.shortcut == Some(Shortcut::On);
+                            if switch(ui, &mut on, "Open with a shortcut") {
+                                st.shortcut = Some(if on { Shortcut::On } else { Shortcut::Off });
+                                st.act([Action::SetShortcut(on)]);
+                            }
+                        });
+                    });
                     let blocked = native_wayland();
                     let note = if blocked {
                         "Wayland does not let programs do this. Use the title bar menu, or start Task Winlu with WAYLAND_DISPLAY= to use X11."

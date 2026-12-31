@@ -33,10 +33,14 @@ pub struct Config {
     pub confirm: bool,
     /// Whether to ask GitHub for a newer version.
     pub updates: bool,
+    /// The shortcut was set up or offered once. From then on only the user changes it.
+    pub shortcut_known: bool,
     pub view: View,
     pub window: Window,
     pub per_core: bool,
     pub page: usize,
+    /// Whether the names of the pages stand beside their icons.
+    pub names: bool,
 }
 
 impl Default for Config {
@@ -52,10 +56,12 @@ impl Default for Config {
             persist_history: true,
             confirm: true,
             updates: true,
+            shortcut_known: false,
             view: View::Grouped,
             window: Window::S60,
             per_core: false,
             page: 0,
+            names: true,
         }
     }
 }

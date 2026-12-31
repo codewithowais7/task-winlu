@@ -4,14 +4,14 @@ use super::format as f;
 use super::icons::{self, Icon};
 use super::rows::{self, Col, Key, Layout, Request, Row};
 use super::motion;
-use super::theme::{BODY, EDGE, PAD, Palette, strong};
+use super::theme::{CELL, EDGE, INSET, Palette};
 use super::thumbs::Thumbs;
 use super::totals::Total;
-use super::{Dialog, Page, State, export, scroll, widgets};
+use super::{Dialog, Page, State, scroll, theme, widgets};
 use crate::config::View;
 use crate::platform::PRIORITIES;
 use crate::telemetry::model::*;
-use eframe::egui::{self, Align, Align2, Popup, RichText, Sense, Ui, vec2};
+use eframe::egui::{self, Align, Align2, FontId, Popup, Rect, RichText, Sense, Stroke, Ui, vec2};
 use egui_extras::{Column, TableBuilder};
 use std::collections::HashSet;
 use std::sync::Arc;
@@ -162,22 +162,50 @@ fn numeric(c: Col) -> bool {
     !matches!(c, Col::Name | Col::User | Col::Status | Col::Path | Col::Cmd | Col::Started)
 }
 
-fn column(c: Col, live: bool, names: f32) -> Column {
+/// Whether a column tells how busy something is. These are tinted, and joined without gaps.
+fn is_load(c: Col) -> bool {
+    matches!(c, Col::Cpu | Col::Mem | Col::Disk | Col::Net | Col::Gpu)
+}
+
+/// Width of a column in the tables that show loads.
+fn live_width(c: Col) -> f32 {
+    match c {
+        Col::User => 96.0,
+        Col::Status => 88.0,
+        Col::Pid => 64.0,
+        Col::Threads => 74.0,
+        Col::Mem => 94.0,
+        _ => 82.0,
+    }
+}
+
+/// The columns that fit in `room` beside names that can still be read. The loads always stay,
+/// and the Details page has everything.
+fn fitting(cols: &[Col], room: f32) -> Vec<Col> {
+    let mut left = room - NAMES - cols.iter().filter(|c| is_load(**c)).map(|c| live_width(*c)).sum::<f32>();
+    let mut fits = |c: &Col| {
+        if *c == Col::Name || is_load(*c) {
+            return true;
+        }
+        left -= live_width(*c);
+        left >= 0.0
+    };
+    cols.iter().copied().filter(|c| fits(c)).collect()
+}
+
+fn column(c: Col, live: bool) -> Column {
     let w = match c {
         // Takes what the others leave, so the numbers stay in view when the window changes.
-        // A resizable column would keep its first width instead.
-        Col::Name if live => return Column::remainder().at_least(names).clip(true).resizable(false),
-        Col::Name => return Column::initial(248.0).at_least(160.0).clip(true),
+        Col::Name if live => return Column::remainder().at_least(NAMES_LEAST).clip(true).resizable(false),
+        _ if live => return Column::exact(live_width(c)).clip(true),
+        Col::Name => return Column::initial(232.0).at_least(160.0).clip(true),
         Col::Cmd => return Column::initial(520.0).at_least(120.0).clip(true),
         Col::Path => 260.0,
-        Col::User => 108.0,
-        Col::Status => 104.0,
-        Col::Started => 172.0,
-        Col::Threads => 84.0,
-        // Room for a total in large type.
-        Col::Cpu | Col::Mem | Col::Disk | Col::Net | Col::Gpu if live => LOAD,
-        Col::Mem | Col::Disk | Col::Net | Col::Rss | Col::Virt => 92.0,
-        _ => 76.0,
+        Col::User => 104.0,
+        Col::Status => 92.0,
+        Col::Started => 148.0,
+        Col::Rss | Col::Virt => 84.0,
+        _ => 68.0,
     };
     Column::initial(w).at_least(44.0).clip(true)
 }
@@ -187,11 +215,11 @@ fn value(c: Col, r: &Row, p: Option<&Proc>) -> String {
     let s = &r.sums;
     match c {
         Col::Name => r.label.to_string(),
-        Col::Cpu => f::pct(s.cpu),
-        Col::Mem => f::bytes(s.mem),
-        Col::Disk => f::opt(s.disk, f::rate),
-        Col::Net => f::opt(s.net, f::bits),
-        Col::Gpu => f::opt(s.gpu, f::pct),
+        Col::Cpu => f::table_pct(s.cpu),
+        Col::Mem => f::table_bytes(s.mem),
+        Col::Disk => f::opt(s.disk, f::table_rate),
+        Col::Net => f::opt(s.net, f::table_bits),
+        Col::Gpu => f::opt(s.gpu, f::table_pct),
         Col::Threads => s.threads.to_string(),
         Col::Pid => field(&|p| p.pid.to_string()),
         Col::Ppid => field(&|p| p.ppid.to_string()),
@@ -218,8 +246,8 @@ fn heat(c: Col, s: &rows::Sums, snap: &Snapshot) -> f32 {
         Col::Gpu => s.gpu.unwrap_or(0.0) / 60.0,
         _ => 0.0,
     };
-    // Only what is worth a look: from 0.5% CPU, or about 70 MB on a computer with 16 GB.
-    if v < 0.0125 { 0.0 } else { v.clamp(0.0, 1.0).sqrt() }
+    // A few clear steps. Many shades that are almost the same would only look restless.
+    (v.clamp(0.0, 1.0).sqrt() * STEPS).round() / STEPS
 }
 
 pub fn show(ui: &mut Ui, p: &Palette, st: &mut State, t: usize) {
@@ -238,20 +266,20 @@ pub fn show(ui: &mut Ui, p: &Palette, st: &mut State, t: usize) {
     if live {
         st.live.refresh(&snap, st.engine.shared.history.read().ok().as_deref());
     }
-    let (totals, thumbs, view) = (&st.live.items, &mut st.thumbs, &mut st.cfg.view);
-    let sessions = &snap.sessions;
-    let row_height = if live { 32.0 } else { 28.0 };
+    let (totals, thumbs) = (&st.live.items, &mut st.thumbs);
     let mut clicked: Option<usize> = None;
     let mut flip: Option<Key> = None;
     let mut menu = false;
     let mut inspect = false;
     // Without groups or branches there is nothing to unfold, so no room is kept for it.
     let folds = list.iter().any(|r| r.open.is_some());
+    // Under a title everything is one step deeper, which its place already tells.
+    let titled = u8::from(list.iter().any(|r| matches!(r.key, Key::Section(_))));
 
     let page = ui.max_rect();
     let hover = table.hover.take();
-    // How busy a cell is. Headings of groups never are.
-    let load = |i: usize, c: Col| list.get(i).filter(|r| !matches!(r.key, Key::Section(_))).map_or(0.0, |r| heat(c, &r.sums, &snap));
+    let cols = if live { fitting(table.cols, page.width()) } else { table.cols.to_vec() };
+    let is_section = |r: &Row| matches!(r.key, Key::Section(_));
     ui.scope(|ui| {
         let wide = egui::ScrollArea::horizontal().auto_shrink(false).show(ui, |ui| {
             ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
@@ -262,10 +290,8 @@ pub fn show(ui: &mut Ui, p: &Palette, st: &mut State, t: usize) {
                 .resizable(true)
                 .auto_shrink(false)
                 .cell_layout(egui::Layout::left_to_right(Align::Center));
-            // In a narrow window the names and the five loads stay, and the rest is reached by scrolling.
-            let names = (page.width() - 5.0 * (LOAD + 1.0)).clamp(180.0, 330.0);
-            for c in table.cols {
-                b = b.column(column(*c, live, names));
+            for c in &cols {
+                b = b.column(column(*c, live));
             }
             if let Some(y) = table.pulled.take() {
                 b = b.vertical_scroll_offset(y);
@@ -273,34 +299,37 @@ pub fn show(ui: &mut Ui, p: &Palette, st: &mut State, t: usize) {
             if let Some(i) = table.scroll_to.take() {
                 b = b.scroll_to_row(i, None);
             }
-            let body = b.header(if live { HEAD } else { 36.0 }, |mut h| {
-                for &c in table.cols {
+            let body = b.header(if live { HEAD } else { 34.0 }, |mut h| {
+                for &c in &cols {
                     let total = totals.iter().find(|x| live && x.col == c);
-                    h.col(|ui| {
-                        header(ui, p, c, total, live, &mut table.sort);
-                        if live && c == Col::Name {
-                            let line = egui::Rect::from_min_size(ui.max_rect().min + vec2(EDGE, 8.0), vec2(ui.max_rect().width() - EDGE, 26.0));
-                            let new = egui::UiBuilder::new().max_rect(line).layout(egui::Layout::left_to_right(Align::Center));
-                            ui.scope_builder(new, |ui| above_names(ui, p, t, view, sessions));
-                        }
-                    });
+                    h.col(|ui| header(ui, p, c, total, &mut table.sort));
                 }
             })
             .body(|body| {
-                body.rows(row_height, list.len(), |mut line| {
+                let heights = list.iter().map(|r| if is_section(r) { 42.0 } else { ROW });
+                body.heterogeneous_rows(heights, |mut line| {
                     let i = line.index();
                     let r = &list[i];
                     let selected = table.selected.as_ref() == Some(&r.key);
                     line.set_selected(selected);
                     let proc = r.index.map(|i| &snap.procs[i]);
-                    for &c in table.cols {
+                    let veil = widgets::row_veil(p, selected, hover == Some(i) && !is_section(r));
+                    for &c in &cols {
                         line.col(|ui| {
                             if c == Col::Name {
-                                widgets::row_back(ui, p, page, selected, hover == Some(i));
-                                name_cell(ui, p, r, &snap, folds, thumbs, &mut flip);
-                            } else {
-                                let h = [i.wrapping_sub(1), i, i + 1].map(|i| load(i, c));
-                                cell(ui, p, c, r, proc, h);
+                                widgets::row_back(ui, page, veil);
+                                name_cell(ui, p, r, &snap, folds.then_some(titled), thumbs, &mut flip);
+                                return;
+                            }
+                            if live && is_load(c) && !is_section(r) {
+                                // One surface from the first row to the last. The veil of the row lies over it.
+                                ui.painter().rect_filled(ui.max_rect(), 0.0, p.cell(heat(c, &r.sums, &snap)).blend(veil));
+                            }
+                            if live {
+                                edge(ui, p);
+                            }
+                            if !is_section(r) {
+                                cell(ui, p, c, r, proc);
                             }
                         });
                     }
@@ -351,7 +380,7 @@ pub fn show(ui: &mut Ui, p: &Palette, st: &mut State, t: usize) {
     Popup::new(id, ui.ctx().clone(), egui::PopupAnchor::PointerFixed, ui.layer_id())
         .kind(egui::PopupKind::Menu)
         .layout(egui::Layout::top_down_justified(Align::Min))
-        .style(egui::containers::menu::menu_style)
+        .style(theme::menu)
         .open_memory(menu.then_some(egui::SetOpenCommand::Bool(true)))
         .show(|ui| {
             ui.set_min_width(216.0);
@@ -362,54 +391,66 @@ pub fn show(ui: &mut Ui, p: &Palette, st: &mut State, t: usize) {
     }
 }
 
-/// Height of a header with totals: the number, its name, and the last minute as a strip that
-/// touches the column below.
-const HEAD: f32 = 76.0;
-const STRIP: f32 = 20.0;
-/// Width of a column with a load.
-const LOAD: f32 = 96.0;
+/// Height of a header with totals: the number and its name.
+const HEAD: f32 = 54.0;
+const ROW: f32 = 28.0;
+/// Names get at least this much room before any column but the loads is shown, ...
+const NAMES: f32 = 230.0;
+/// ... and never less than this. A window that is narrower still scrolls sideways.
+const NAMES_LEAST: f32 = 160.0;
+/// How many shades of load there are.
+const STEPS: f32 = 7.0;
 
-/// What stands above the names: the ways to list them, or who is signed in.
-fn above_names(ui: &mut Ui, p: &Palette, t: usize, view: &mut View, sessions: &[Session]) {
-    if t == 0 {
-        widgets::choice(ui, p, view, &[(View::Grouped, "Apps"), (View::Tree, "Tree"), (View::Flat, "List")]);
-        return;
-    }
-    let all: Vec<String> = sessions.iter().map(|s| format!("{}: {}, {}", s.user, s.state, s.kind)).collect();
-    ui.add(egui::Label::new(RichText::new(all.join("   ")).color(p.muted)).truncate());
+/// The ways to list the processes.
+pub fn views(ui: &mut Ui, p: &Palette, st: &mut State) {
+    widgets::choice(ui, p, &mut st.cfg.view, &[(View::Grouped, "Apps"), (View::Tree, "Tree"), (View::Flat, "List")]);
+}
+
+/// Who is signed in.
+pub fn sessions(ui: &mut Ui, p: &Palette, st: &State) {
+    let all: Vec<String> = st.snap.sessions.iter().map(|s| format!("{}: {}, {}", s.user, s.state, s.kind)).collect();
+    // What can be done stands to the right of it.
+    let room = (ui.available_width() - 420.0).max(0.0);
+    let (rect, r) = ui.allocate_exact_size(vec2(room, 28.0), Sense::hover());
+    let all = all.join("   ");
+    widgets::text_in(ui, rect, Align2::LEFT_CENTER, &all, CELL, p.muted);
+    r.on_hover_text(all);
+}
+
+/// The fine line at the left of a column. It runs from the header to the last row.
+fn edge(ui: &Ui, p: &Palette) {
+    let rect = ui.max_rect();
+    ui.painter().vline(rect.left() + 0.5, rect.y_range(), Stroke::new(1.0, p.border));
 }
 
 /// A column title that sorts. Columns with a `total` also show it for the whole machine.
-fn header(ui: &mut Ui, p: &Palette, c: Col, total: Option<&Total>, live: bool, sort: &mut (Col, bool)) {
+fn header(ui: &mut Ui, p: &Palette, c: Col, total: Option<&Total>, sort: &mut (Col, bool)) {
     let on = sort.0 == c;
     let all = ui.max_rect();
     let r = ui.interact(all, ui.scope_id().with(title(c)), Sense::click());
-    let color = if on || r.hovered() { p.text } else { p.muted };
-    let rect = egui::Rect::from_min_max(egui::pos2(all.left() + if c == Col::Name { EDGE } else { PAD }, all.top()), all.max - vec2(PAD, 0.0));
-    // With totals above, every title sits on the same lower line.
-    let line = if live { rect.with_min_y(rect.bottom() - STRIP - 18.0).with_max_y(rect.bottom() - STRIP) } else { rect };
-    let align = if numeric(c) { Align2::RIGHT_CENTER } else { Align2::LEFT_CENTER };
-    let font = if on { strong(12.5) } else { egui::FontId::proportional(12.5) };
-    let text = widgets::font_in(ui, line, align, title(c), font, color);
-    if on {
-        let x = if numeric(c) { text.left() - 9.0 } else { text.right() + 9.0 };
-        let at = egui::pos2(x, line.center().y + 0.5);
-        let tip = if sort.1 { 1.0 } else { -1.0 };
-        let shape = [vec2(-3.5, -2.0 * tip), vec2(3.5, -2.0 * tip), vec2(0.0, 2.5 * tip)].map(|v| at + v).to_vec();
-        ui.painter().with_clip_rect(all).add(egui::Shape::convex_polygon(shape, p.text, egui::Stroke::NONE));
+    let full = total.and_then(|t| t.percent).is_some_and(|v| v >= 90.0);
+    if full {
+        ui.painter().rect_filled(all, 0.0, p.cell(1.0));
     }
+    let hot = motion::blend(ui.ctx(), r.id.with("hot"), r.hovered());
+    ui.painter().rect_filled(all, 0.0, p.raised.gamma_multiply(hot));
+    if c != Col::Name {
+        edge(ui, p);
+    }
+    if on {
+        widgets::sort_mark(ui, p, all, sort.1);
+    }
+    let left = if c == Col::Name { EDGE } else { INSET };
+    let rect = Rect::from_min_max(all.min + vec2(left, 0.0), all.max - vec2(INSET, 0.0));
+    let align = if numeric(c) { Align2::RIGHT_CENTER } else { Align2::LEFT_CENTER };
+    // Every title sits on the same low line, so the totals have the room above it.
+    let line = rect.with_min_y(rect.bottom() - 23.0).with_max_y(rect.bottom() - 5.0);
+    widgets::text_in(ui, line, align, title(c), CELL, if on || full { p.text } else { p.muted });
     let mut label = title(c).to_owned();
     if let Some(t) = total {
         let value = f::opt(t.percent, |v| format!("{v:.0}%"));
-        let color = match t.percent {
-            None => p.muted,
-            Some(v) if v >= 90.0 => p.burn(1.0),
-            Some(_) => p.text,
-        };
-        let above = rect.with_min_y(rect.top() + 8.0).with_max_y(line.top());
-        widgets::font_in(ui, above, Align2::RIGHT_CENTER, &value, strong(22.0), color);
-        let strip = egui::Rect::from_min_max(egui::pos2(all.left() + 1.0, all.bottom() - STRIP), all.max - vec2(1.0, 0.0));
-        widgets::sparkline(ui, p, strip, &t.trend, t.top, c != Col::Net);
+        let above = rect.with_min_y(rect.top() + 11.0).with_max_y(line.top());
+        widgets::font_in(ui, above, Align2::RIGHT_CENTER, &value, FontId::proportional(17.0), if t.percent.is_some() { p.text } else { p.muted });
         label = format!("{label} {value}");
     }
     r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &label));
@@ -420,90 +461,88 @@ fn header(ui: &mut Ui, p: &Palette, c: Col, total: Option<&Total>, live: bool, s
         r.on_hover_ui(|ui| {
             if let Some(t) = total {
                 ui.label(RichText::new(&t.detail).color(p.text));
+                let (graph, _) = ui.allocate_exact_size(vec2(240.0, 56.0), Sense::hover());
+                widgets::sparkline(ui, p, graph, &t.trend, t.top);
             }
             ui.label(RichText::new(hint(c)).small().color(p.muted));
         });
     }
 }
 
-fn name_cell(ui: &mut Ui, p: &Palette, r: &Row, snap: &Snapshot, folds: bool, thumbs: &mut Thumbs, flip: &mut Option<Key>) {
-    let section = matches!(r.key, Key::Section(_));
-    ui.spacing_mut().item_spacing.x = 0.0;
-    ui.add_space(if folds { EDGE - 6.0 } else { EDGE } + f32::from(r.depth) * 20.0);
-    if folds {
-        let (at, _) = ui.allocate_exact_size(vec2(18.0, ui.available_height()), Sense::hover());
-        if let Some(open) = r.open {
-            let hit = ui.interact(at, ui.scope_id().with(("open", &r.key)), Sense::click());
-            let turn = motion::blend(ui.ctx(), egui::Id::unique(("turn", &r.key)), open);
-            let square = egui::Rect::from_center_size(at.center(), vec2(14.0, 14.0));
-            icons::paint(ui.painter(), square, Icon::Fold(turn), if hit.hovered() { p.text } else { p.muted });
-            hit.widget_info(|| egui::WidgetInfo::labeled(egui::Role::DisclosureTriangle, true, &*r.label));
-            if hit.clicked() {
-                *flip = Some(r.key.clone());
-            }
-        }
-        ui.add_space(4.0);
+/// The chevron that opens and closes a row. `at` is where it is drawn and where it can be hit.
+fn fold(ui: &mut Ui, p: &Palette, r: &Row, open: bool, at: Rect, flip: &mut Option<Key>) {
+    let hit = ui.interact(at, ui.scope_id().with(("open", &r.key)), Sense::click());
+    let turn = motion::blend(ui.ctx(), egui::Id::unique(("turn", &r.key)), open);
+    let square = Rect::from_center_size(at.center(), vec2(12.0, 12.0));
+    icons::paint(ui.painter(), square, Icon::Fold(turn), if hit.hovered() { p.text } else { p.muted });
+    hit.widget_info(|| egui::WidgetInfo::labeled(egui::Role::DisclosureTriangle, true, &*r.label));
+    if hit.clicked() {
+        *flip = Some(r.key.clone());
     }
-    if section {
-        ui.add(egui::Label::new(RichText::new(&*r.label).font(strong(13.0)).color(p.text)).truncate());
+}
+
+/// `folds` is there when some rows can be opened, and tells how many steps not to indent.
+fn name_cell(ui: &mut Ui, p: &Palette, r: &Row, snap: &Snapshot, folds: Option<u8>, thumbs: &mut Thumbs, flip: &mut Option<Key>) {
+    if matches!(r.key, Key::Section(_)) {
+        // The title of a part of the list, with air above it.
+        let rect = ui.max_rect();
+        let line = Rect::from_min_max(rect.min + vec2(EDGE, 10.0), rect.max - vec2(24.0, 2.0));
+        let text = widgets::font_in(ui, line, Align2::LEFT_CENTER, &r.label, FontId::proportional(15.5), p.text);
+        fold(ui, p, r, r.open == Some(true), Rect::from_center_size(egui::pos2(text.right() + 14.0, line.center().y), vec2(22.0, 22.0)), flip);
         return;
+    }
+    ui.spacing_mut().item_spacing.x = 0.0;
+    let depth = f32::from(r.depth.saturating_sub(folds.unwrap_or(0)));
+    ui.add_space(if folds.is_some() { EDGE - 4.0 } else { EDGE } + depth * 20.0);
+    if folds.is_some() {
+        let (at, _) = ui.allocate_exact_size(vec2(20.0, ui.available_height()), Sense::hover());
+        if let Some(open) = r.open {
+            fold(ui, p, r, open, at, flip);
+        }
+        ui.add_space(6.0);
     }
     let state = r.index.map(|i| snap.procs[i].state);
     let suspended = state == Some(ProcState::Suspended);
     if let Some(q) = r.index.or(r.members.first().copied()).map(|i| &snap.procs[i]) {
-        let (at, _) = ui.allocate_exact_size(vec2(20.0, 20.0), Sense::hover());
+        let (at, _) = ui.allocate_exact_size(vec2(16.0, 16.0), Sense::hover());
         let opacity = if suspended { 0.45 } else { 1.0 };
         // A row for a whole user stands for a person, not for a program.
         let person = r.index.is_none() && r.depth == 0;
         if person || !thumbs.paint(ui, at, &q.icon, opacity) {
-            let icon = match q.kind {
-                _ if person => Icon::Users,
-                ProcKind::System => Icon::Settings,
-                _ => Icon::Program,
+            let (icon, color) = match q.kind {
+                _ if person => (Icon::Users, p.text),
+                ProcKind::System => (Icon::Settings, p.muted),
+                _ => (Icon::Program, p.accent),
             };
-            icons::paint(ui.painter(), at.shrink(1.5), icon, p.muted.gamma_multiply(0.7));
+            icons::paint(ui.painter(), at, icon, color.gamma_multiply(opacity));
         }
-        ui.add_space(10.0);
-    }
-    ui.add(egui::Label::new(RichText::new(&*r.label).color(p.text)).truncate());
-    let mut note = |text: &str, color| {
         ui.add_space(8.0);
-        ui.label(RichText::new(text).small().color(color));
+    }
+    let members = if r.index.is_none() { format!("({})", r.members.len()) } else { String::new() };
+    // A long name leaves room for the number behind it.
+    let behind = if members.is_empty() { 0.0 } else { widgets::text_width(ui, &members, FontId::proportional(CELL)) + 7.0 };
+    let room = vec2((ui.available_width() - behind).max(0.0), ui.available_height());
+    ui.allocate_ui(room, |ui| ui.add(egui::Label::new(RichText::new(&*r.label).size(CELL).color(p.text)).truncate()));
+    let mut note = |text: &str, color| {
+        ui.add_space(5.0);
+        ui.label(RichText::new(text).size(CELL).color(color));
     };
-    if r.index.is_none() {
-        note(&r.members.len().to_string(), p.muted);
+    if !members.is_empty() {
+        note(&members, p.muted);
     }
     // Only the states that explain why a program does not react.
     match state {
-        Some(ProcState::Suspended) => note("Suspended", p.text),
+        Some(ProcState::Suspended) => note("Suspended", p.muted),
         #[cfg(target_os = "linux")]
         Some(ProcState::Zombie) => note("Zombie", p.bad),
         _ => {}
     }
 }
 
-/// `heat` is how busy the cell above, this one and the one below are.
-fn cell(ui: &mut Ui, p: &Palette, c: Col, r: &Row, proc: Option<&Proc>, heat: [f32; 3]) {
+fn cell(ui: &mut Ui, p: &Palette, c: Col, r: &Row, proc: Option<&Proc>) {
     let rect = ui.max_rect();
-    let section = matches!(r.key, Key::Section(_));
-    let [above, here, below] = heat;
-    if here > 0.0 {
-        // Busy neighbours grow together into one shape that is round only where it ends.
-        let end = |next: f32| if next > 0.0 { 0 } else { 6 };
-        let round = egui::CornerRadius { nw: end(above), ne: end(above), sw: end(below), se: end(below) };
-        let gap = if below > 0.0 { 1.0 } else { 0.0 };
-        ui.painter().rect_filled(egui::Rect::from_min_max(rect.min + vec2(1.0, 0.0), rect.max - vec2(1.0, gap)), round, p.cell(here));
-    }
     let text = value(c, r, proc);
-    // Zeros step back, so the programs that do something stand out.
-    let idle = match c {
-        Col::Cpu => r.sums.cpu < 0.05,
-        Col::Disk => r.sums.disk.is_some_and(|v| v < 1.0),
-        Col::Net => r.sums.net.is_some_and(|v| v < 1.0),
-        Col::Gpu => r.sums.gpu.is_some_and(|v| v < 0.05),
-        _ => false,
-    };
-    let quiet = section || idle || matches!(c, Col::Pid | Col::Ppid | Col::User | Col::Status | Col::Path | Col::Cmd | Col::Started | Col::Threads) || text == f::NONE;
+    let quiet = matches!(c, Col::Pid | Col::Ppid | Col::User | Col::Status | Col::Path | Col::Cmd | Col::Started | Col::Threads) || text == f::NONE;
     let color = match proc.map(|q| q.state) {
         Some(ProcState::Suspended) if c == Col::Status => p.text,
         #[cfg(target_os = "linux")]
@@ -512,7 +551,7 @@ fn cell(ui: &mut Ui, p: &Palette, c: Col, r: &Row, proc: Option<&Proc>, heat: [f
         _ => p.text,
     };
     let align = if numeric(c) { Align2::RIGHT_CENTER } else { Align2::LEFT_CENTER };
-    widgets::text_in(ui, rect.shrink2(vec2(PAD, 0.0)), align, &text, BODY, color);
+    widgets::text_in(ui, rect.shrink2(vec2(INSET, 0.0)), align, &text, CELL, color);
     if matches!(c, Col::Cmd | Col::Path) && text.len() > 30 {
         ui.interact(rect, ui.scope_id().with("full"), Sense::hover()).on_hover_text(text);
     }
@@ -521,30 +560,25 @@ fn cell(ui: &mut Ui, p: &Palette, c: Col, r: &Row, proc: Option<&Proc>, heat: [f
 /// What can be done with the selected row, from right to left.
 pub fn actions(ui: &mut Ui, p: &Palette, st: &mut State, t: usize) {
     let targets = targets(st, t);
+    // Without room for the names, the icons have to do.
+    let named = ui.available_width() > 330.0;
+    let act = |ui: &mut Ui, icon: Icon, label: &str, tip: &str| {
+        if named { widgets::action(ui, p, icon, label).on_hover_text(tip) } else { widgets::icon_button(ui, p, icon, label) }.clicked()
+    };
     ui.add_enabled_ui(!targets.is_empty(), |ui| {
-        if widgets::main_button(ui, p, "End task").on_hover_text("Ask the program to close (Del)").clicked() {
-            end_selected(st, t);
-        }
-        if widgets::button(ui, p, "Properties").on_hover_text("Enter").clicked() {
+        if act(ui, Icon::Info, "Properties", "Enter") {
             inspect_selected(st, t);
         }
         let stopped = targets.iter().any(|q| q.state == ProcState::Suspended);
-        let (label, make): (_, fn(ProcRef) -> Action) =
-            if stopped { ("Resume", Action::Resume) } else { ("Suspend", Action::Suspend) };
-        if widgets::button(ui, p, label).clicked() {
-            suspend(st, &targets, make, label);
+        if stopped && act(ui, Icon::Play, "Resume", "Let the program go on") {
+            suspend(st, &targets, Action::Resume, "Resume");
+        } else if !stopped && act(ui, Icon::Sleep, "Suspend", "Stop the program for a while") {
+            suspend(st, &targets, Action::Suspend, "Suspend");
+        }
+        if act(ui, Icon::End, "End task", "Ask the program to close (Del)") {
+            end_selected(st, t);
         }
     });
-    if t == 2 {
-        ui.menu_button("Export", |ui| {
-            for (label, csv) in [("Snapshot as CSV", true), ("Snapshot as JSON", false)] {
-                if ui.button(label).clicked() {
-                    let saved = export::processes(&st.snap, csv);
-                    export::report(st, saved);
-                }
-            }
-        });
-    }
 }
 
 /// Processes behind the selected row. Headings and whole users are never a target.
@@ -658,5 +692,32 @@ fn context_menu(ui: &mut Ui, st: &mut State, t: usize) {
     ui.separator();
     if ui.button("Properties").clicked() {
         st.inspector.open(first.to_ref());
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_loads_are_always_in_view_and_the_rest_only_with_room_for_names() {
+        let count = |room| fitting(PROCESSES, room).len();
+        assert_eq!(count(300.0), 6, "the name and the five loads");
+        assert_eq!(fitting(PROCESSES, 756.0).last(), Some(&Col::Pid), "a window on half of a full HD screen");
+        assert_eq!(count(1400.0), PROCESSES.len());
+        for room in (400..1400).step_by(20).map(|r| r as f32) {
+            let taken: f32 = fitting(PROCESSES, room).iter().skip(1).map(|c| live_width(*c)).sum();
+            assert!(count(room) == 6 || room - taken >= NAMES, "{room}: names keep {}", room - taken);
+        }
+    }
+
+    #[test]
+    fn a_busy_program_stands_out_from_an_idle_one() {
+        let snap = Snapshot { mem: Mem { total: 16 << 30, ..Mem::default() }, ..Snapshot::default() };
+        let cpu = |cpu| heat(Col::Cpu, &rows::Sums { cpu, ..Default::default() }, &snap);
+        let shades: Vec<f32> = [0.0, 0.1, 3.0, 12.0, 40.0, 90.0].map(cpu).to_vec();
+        assert!(shades.is_sorted() && shades[0] == 0.0 && shades[1] == 0.0, "{shades:?}");
+        assert!(shades[2] > 0.0 && shades[3] > shades[2] && shades[5] == 1.0, "{shades:?}");
+        assert_eq!(heat(Col::Gpu, &rows::Sums::default(), &snap), 0.0, "no number is no load");
     }
 }

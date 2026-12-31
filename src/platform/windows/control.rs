@@ -81,6 +81,7 @@ impl Control for WindowsControl {
                     .map_err(|e| ActionError::Other(e.to_string()))?;
             }
             Action::GetUpdate => super::open_page(update::PAGE)?,
+            Action::SetShortcut(on) => super::set_shortcut(*on)?,
             Action::Startup(item, on) => set_startup(item, *on)?,
             Action::Service { id, op, .. } => service(id, *op)?,
         }

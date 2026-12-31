@@ -36,7 +36,7 @@ mod tests {
     /// The lines on screen after a turn of the mouse wheel.
     fn seen(wheel: f32) -> Vec<String> {
         let ctx = egui::Context::default();
-        let p = Palette::pick(&Config::default(), true);
+        let p = Palette::pick(&Config::default(), true, None);
         let mut lines = Vec::new();
         for i in 0..40 {
             let area = egui::Rect::from_min_size(egui::Pos2::ZERO, vec2(700.0, 500.0));

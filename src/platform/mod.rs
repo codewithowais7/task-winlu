@@ -20,9 +20,11 @@ mod windows;
 use windows as os;
 
 pub use os::{
-    PRIORITIES, collector, complain, control, event_loop, fetch, first_copy, gpu_probe, icon, icon_key, is_admin,
-    run_elevated, system_fonts, wishes,
+    PRIORITIES, SHORTCUT, SHORTCUT_NOTE, collector, complain, control, event_loop, fetch, first_copy, gpu_probe, icon,
+    icon_key, installed, is_admin, run_elevated, set_shortcut, shortcut, system_fonts, wishes,
 };
+#[cfg(target_os = "windows")]
+pub use os::{WAIT, wait_for_shortcut};
 pub use picture::Picture;
 
 /// Gives the title bar the look of the app: its colours on Windows, dark or light elsewhere.
@@ -72,6 +74,19 @@ pub struct Wishes {
     pub dark: Option<bool>,
     /// Less motion.
     pub calm: Option<bool>,
+    /// The colour that stands out: red, green and blue.
+    pub accent: Option<[u8; 3]>,
+}
+
+/// What the keys do that open Task Winlu from anywhere.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Shortcut {
+    On,
+    Off,
+    /// Somebody else has the keys.
+    Taken(String),
+    /// It cannot be changed from here, and why.
+    Unavailable(String),
 }
 
 /// Periodic telemetry. Rates cover the time since the previous call.
@@ -108,8 +123,9 @@ pub fn run_helper(json: &str) -> i32 {
         println!("invalid helper request");
         return HELPER_FAILED;
     };
-    // Opening a file manager or a browser as root would be a mistake, so it is never elevated.
-    if matches!(action, Action::OpenLocation(_) | Action::GetUpdate) {
+    // Opening a file manager or a browser as root would be a mistake, so it is never elevated. The
+    // shortcut would be the one of the administrator.
+    if matches!(action, Action::OpenLocation(_) | Action::GetUpdate | Action::SetShortcut(_)) {
         return HELPER_FAILED;
     }
     match control().run(&action) {

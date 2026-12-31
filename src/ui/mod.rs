@@ -1,7 +1,8 @@
-//! Application shell: tabs, status bar, dialogs, notices and shortcuts.
+//! Application shell: the state behind the window, dialogs, notices and shortcuts.
 
 mod export;
 mod format;
+mod frame;
 mod icons;
 mod inspector;
 mod licences;
@@ -18,18 +19,18 @@ mod totals;
 mod widgets;
 
 use crate::config::Config;
-use crate::platform;
-use crate::telemetry::engine::{Engine, Event};
+use crate::platform::{self, SHORTCUT, Shortcut};
+use crate::telemetry::engine::{Engine, Event, Job};
 use crate::telemetry::model::*;
 use crate::telemetry::update::Updates;
 use crate::tray::{Call, Tray};
 use crossbeam_channel::{Receiver, Sender};
-use eframe::egui::{self, Align, Key as K, Layout, Margin, Modifiers, RichText, Sense, Stroke, Ui, ViewportCommand, vec2};
+use eframe::egui::{self, Align, Key as K, Layout, Margin, Modifiers, RichText, Ui, ViewportCommand, vec2};
 use icons::Icon;
 use egui::emath::TSTransform;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
-use theme::{BODY, EDGE, INSET, PAD, Palette, ROUND, strong};
+use theme::{EDGE, PAD, Palette, strong};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Page {
@@ -42,20 +43,12 @@ pub enum Page {
     Settings,
 }
 
-const PAGES: [(Page, &str); 7] = [
-    (Page::Processes, "Processes"),
-    (Page::Performance, "Performance"),
-    (Page::Startup, "Startup"),
-    (Page::Services, "Services"),
-    (Page::Users, "Users"),
-    (Page::Details, "Details"),
-    (Page::Settings, "Settings"),
-];
-
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Exit {
     Quit,
     Tray,
+    /// Only to come back at once with a new window.
+    Again,
 }
 
 enum Dialog {
@@ -90,7 +83,13 @@ pub struct State {
     snap: Arc<Snapshot>,
     paused: bool,
     query: String,
+    /// Go to the search field, once in the frame that comes.
+    want_search: bool,
     focus_search: bool,
+    /// The names of the pages are open for a moment, in a window too narrow for them.
+    peek: bool,
+    /// The colour the user chose for the whole desktop.
+    accent: Option<egui::Color32>,
     tables: [procs::Table; 3],
     perf: performance::Perf,
     lists: lists::Lists,
@@ -100,6 +99,10 @@ pub struct State {
     dialog: Option<Dialog>,
     toasts: Vec<Toast>,
     updates: Updates,
+    /// `None` until the desktop has answered.
+    shortcut: Option<Shortcut>,
+    /// Of the window before this one: its size, and whether it filled the screen.
+    pub size: Option<(egui::Vec2, bool)>,
 }
 
 impl State {
@@ -108,7 +111,7 @@ impl State {
         let mut s = Self {
             thumbs: thumbs::Thumbs::start(engine.shared.clone()),
             live: totals::Live::default(),
-            page: PAGES[cfg.page.min(PAGES.len() - 1)].0,
+            page: frame::PAGES[cfg.page.min(frame::PAGES.len() - 1)].0,
             saved: cfg.clone(),
             engine,
             cfg,
@@ -120,7 +123,10 @@ impl State {
             snap: Arc::default(),
             paused: false,
             query: String::new(),
+            want_search: false,
             focus_search: false,
+            peek: false,
+            accent: None,
             tables: procs::tables(),
             perf: performance::Perf::default(),
             lists: lists::Lists::default(),
@@ -128,8 +134,11 @@ impl State {
             dialog: None,
             toasts: Vec::new(),
             updates: Updates::default(),
+            shortcut: None,
+            size: None,
         };
         s.sync_tray();
+        s.engine.request(Job::Shortcut);
         s
     }
 
@@ -155,13 +164,33 @@ impl State {
     }
 
     fn toast(&mut self, text: impl Into<String>, error: bool) {
-        self.toasts.push(Toast {
-            text: text.into(),
-            error,
-            born: Instant::now(),
-            until: Some(Instant::now() + Duration::from_secs(if error { 8 } else { 4 })),
-            offer: None,
-        });
+        self.toast_for(text, error, if error { 8 } else { 4 });
+    }
+
+    fn toast_for(&mut self, text: impl Into<String>, error: bool, seconds: u64) {
+        let until = Some(Instant::now() + Duration::from_secs(seconds));
+        self.toasts.push(Toast { text: text.into(), error, born: Instant::now(), until, offer: None });
+    }
+
+    /// Asks something. It stays until the user closes it.
+    fn offer(&mut self, text: String, button: &'static str, action: Action) {
+        self.toasts.push(Toast { text, error: false, born: Instant::now(), until: None, offer: Some((button, action)) });
+    }
+
+    /// The keys may be set up once: by itself where Task Winlu was installed, or else if the user
+    /// agrees. After that they are the user's business.
+    fn learn_shortcut(&mut self, now: Shortcut) {
+        if !self.cfg.shortcut_known && !matches!(now, Shortcut::Unavailable(_)) {
+            self.cfg.shortcut_known = true;
+            if now != Shortcut::Off {
+                // It is there already, or the keys have another use.
+            } else if platform::installed() {
+                self.act([Action::SetShortcut(true)]);
+            } else {
+                self.offer(format!("Open Task Winlu from anywhere with {SHORTCUT}?"), "Turn on", Action::SetShortcut(true));
+            }
+        }
+        self.shortcut = Some(now);
     }
 
     fn act(&self, actions: impl IntoIterator<Item = Action>) {
@@ -196,14 +225,13 @@ impl State {
                 }
                 Event::Update(answer) => {
                     if let Some(version) = self.updates.receive(answer, Instant::now()) {
-                        self.toasts.push(Toast {
-                            text: format!("Task Winlu {version} is available."),
-                            error: false,
-                            born: Instant::now(),
-                            until: None,
-                            offer: Some(("Download", Action::GetUpdate)),
-                        });
+                        self.offer(format!("Task Winlu {version} is available."), "Download", Action::GetUpdate);
                     }
+                }
+                Event::Shortcut(now) => self.learn_shortcut(now),
+                Event::Done { action: Action::SetShortcut(on), result: Ok(_) } => {
+                    let does = if on { "now opens Task Winlu. You can change this in the settings." } else { "no longer opens Task Winlu." };
+                    self.toast_for(format!("{SHORTCUT} {does}"), false, 7);
                 }
                 Event::Done { action, result: Ok(note) } => {
                     if !matches!(action, Action::OpenLocation(_) | Action::GetUpdate) {
@@ -224,10 +252,13 @@ impl State {
 pub struct App<'a> {
     st: &'a mut State,
     pal: Palette,
-    applied: Option<(bool, usize, u32, bool)>,
+    applied: Option<(Palette, u32, bool)>,
     on_top: bool,
     wheel: scroll::Wheel,
     desktop: theme::Desktop,
+    born: Instant,
+    /// What comes after this window is decided.
+    leaving: bool,
 }
 
 impl<'a> App<'a> {
@@ -239,16 +270,18 @@ impl<'a> App<'a> {
         cc.egui_ctx.options_mut(|o| o.zoom_with_keyboard = false);
         st.engine.attach(Some(cc.egui_ctx.clone()));
         st.exit = Exit::Quit;
-        let pal = Palette::pick(&st.cfg, true);
-        let desktop = theme::Desktop::new(&cc.egui_ctx, st.cfg.theme == crate::config::Theme::System);
-        Self { st, pal, applied: None, on_top: false, wheel: scroll::Wheel::default(), desktop }
+        let needed = st.cfg.theme == crate::config::Theme::System || st.cfg.accent == 0;
+        let desktop = theme::Desktop::new(&cc.egui_ctx, needed);
+        let pal = Palette::pick(&st.cfg, true, desktop.accent());
+        Self { st, pal, applied: None, on_top: false, wheel: scroll::Wheel::default(), desktop, born: Instant::now(), leaving: false }
     }
 
     fn style(&mut self, ctx: &egui::Context, window: &eframe::Frame) {
         let system_dark = ctx.system_theme() != Some(egui::Theme::Light);
-        self.pal = Palette::pick(&self.st.cfg, system_dark);
+        self.st.accent = self.desktop.accent();
+        self.pal = Palette::pick(&self.st.cfg, system_dark, self.st.accent);
         let calm = self.desktop.calm();
-        let now = (self.pal.dark, self.st.cfg.accent, self.st.cfg.zoom.to_bits(), calm);
+        let now = (self.pal, self.st.cfg.zoom.to_bits(), calm);
         if self.applied != Some(now) {
             self.applied = Some(now);
             theme::apply(ctx, &self.pal, calm);
@@ -269,12 +302,14 @@ impl<'a> App<'a> {
             if matches!(st.page, Page::Performance | Page::Settings) {
                 st.page = Page::Processes;
             }
-            st.focus_search = true;
+            st.want_search = true;
         }
         // One layer at a time: an open menu takes the key for itself.
         if !egui::Popup::is_any_open(ctx) && press(Modifiers::NONE, K::Escape) {
             if st.dialog.is_some() {
                 st.dialog = None;
+            } else if std::mem::take(&mut st.peek) {
+                ctx.memory_mut(|m| m.stop_text_input());
             } else if ctx.egui_wants_keyboard_input() {
                 ctx.memory_mut(|m| m.stop_text_input());
             } else if !st.query.is_empty() {
@@ -289,7 +324,7 @@ impl<'a> App<'a> {
         }
         for (i, k) in [K::Num1, K::Num2, K::Num3, K::Num4, K::Num5, K::Num6, K::Num7].into_iter().enumerate() {
             if press(Modifiers::NONE, k) {
-                st.page = PAGES[i].0;
+                st.page = frame::PAGES[i].0;
             }
         }
         if press(Modifiers::NONE, K::Space) {
@@ -315,95 +350,6 @@ impl<'a> App<'a> {
         }
     }
 
-    fn tabs(&mut self, ui: &mut Ui) {
-        const SEARCH: f32 = 240.0;
-        let (p, st) = (self.pal, &mut *self.st);
-        let list = !matches!(st.page, Page::Performance | Page::Settings);
-        let mut below = false;
-        let strip = |name: &str, margin: Margin| {
-            let frame = egui::Frame::new().fill(p.bg).inner_margin(margin);
-            egui::Panel::top(name.to_owned()).resizable(false).show_separator_line(false).frame(frame)
-        };
-        let edge = INSET as i8;
-        let r = strip("tabs", Margin { left: edge, right: edge, top: 4, bottom: edge }).show(ui, |ui| {
-            ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = 0.0;
-                let names = PAGES.map(|x| x.1);
-                let words: f32 = names.iter().map(|n| widgets::text_width(ui, n, strong(BODY))).sum();
-                let pad = ((ui.available_width() - words - SEARCH - EDGE) / (2 * PAGES.len()) as f32).clamp(INSET, PAD);
-                let open = PAGES.iter().position(|x| x.0 == st.page).unwrap_or(0);
-                if let Some(i) = widgets::tabs(ui, &p, &names, open, pad) {
-                    st.page = PAGES[i].0;
-                }
-                // Without room beside the tabs, the search gets its own line.
-                below = list && ui.available_width() < 170.0;
-                if list && !below {
-                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        search(ui, &p, st, (ui.available_width() - PAD).min(SEARCH));
-                    });
-                }
-            });
-        });
-        let mut last = r.response.rect;
-        if below {
-            let r = strip("search", Margin { left: edge, right: edge, top: 0, bottom: edge }).show(ui, |ui| search(ui, &p, st, ui.available_width()));
-            last = r.response.rect;
-        }
-        ui.painter().hline(last.x_range(), last.bottom() - 0.5, Stroke::new(1.0, p.border));
-    }
-
-    /// The bottom line: what is shown on the left, what can be done about it on the right.
-    fn status(&mut self, ui: &mut Ui) {
-        let (p, st) = (self.pal, &mut *self.st);
-        // The icon has a margin of its own, so its line starts where the text of the page does.
-        let frame = egui::Frame::new().fill(p.bg).inner_margin(Margin { left: 14, right: INSET as i8, top: INSET as i8, bottom: INSET as i8 });
-        let r = egui::Panel::bottom("status").resizable(false).show_separator_line(false).frame(frame).show(ui, |ui| {
-            ui.horizontal(|ui| {
-                let room = ui.available_width();
-                let (icon, tip) = if st.paused { (Icon::Play, "Resume (Space)") } else { (Icon::Pause, "Pause (Space)") };
-                if widgets::icon_button(ui, &p, icon, tip).clicked() {
-                    st.paused = !st.paused;
-                }
-                if st.paused {
-                    let font = strong(13.0);
-                    let width = widgets::text_width(ui, "Paused", font.clone()) + 16.0;
-                    let (rect, r) = ui.allocate_exact_size(vec2(width, 22.0), Sense::hover());
-                    ui.painter().rect_filled(rect, 6.0, p.accent);
-                    ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, "Paused", font, p.on_accent);
-                    r.on_hover_text("The view is frozen. History is still being recorded.");
-                } else {
-                    let name = |ms: u64| format!("Every {} s", ms as f32 / 1000.0);
-                    let now = RichText::new(name(st.cfg.interval_ms)).color(p.muted);
-                    let menu = egui::containers::menu::MenuButton::from_button(egui::Button::new(now).fill(egui::Color32::TRANSPARENT));
-                    let r = menu.ui(ui, |ui| {
-                        for ms in [500, 1000, 2000] {
-                            if ui.selectable_label(st.cfg.interval_ms == ms, name(ms)).clicked() {
-                                st.cfg.interval_ms = ms;
-                                st.engine.set_interval(ms);
-                            }
-                        }
-                    });
-                    r.0.on_hover_text("How often the numbers change");
-                }
-                let table = procs::table_index(st.page);
-                if room > if table.is_some() { 660.0 } else { 520.0 } {
-                    summary(ui, &p, &st.snap, table.is_none_or(|t| t == 2) && st.page != Page::Performance);
-                }
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| match st.page {
-                    Page::Services => lists::service_actions(ui, &p, st),
-                    Page::Startup => lists::startup_count(ui, &p, st),
-                    _ => {
-                        if let Some(t) = table {
-                            procs::actions(ui, &p, st, t);
-                        }
-                    }
-                });
-            });
-        });
-        let rect = r.response.rect;
-        ui.painter().hline(rect.x_range(), rect.top() + 0.5, Stroke::new(1.0, p.border));
-    }
-
     fn dialogs(&mut self, ui: &mut Ui) {
         let (p, st) = (self.pal, &mut *self.st);
         let Some(mut dialog) = st.dialog.take() else { return };
@@ -412,7 +358,7 @@ impl<'a> App<'a> {
         let come = motion::appear(ui.ctx(), egui::Id::unique("dialog opens"), 0.2);
         let middle = ui.ctx().content_rect().center().to_vec2();
         let grow = TSTransform::from_translation(middle) * TSTransform::from_scaling(0.95 + 0.05 * come) * TSTransform::from_translation(-middle);
-        let frame = egui::Frame::new().fill(p.float).stroke(p.rim()).corner_radius(14).shadow(p.shadow(16)).inner_margin(EDGE);
+        let frame = egui::Frame::new().fill(p.float).stroke(p.rim()).corner_radius(8).shadow(p.shadow(16)).inner_margin(20);
         let dim = egui::Color32::from_black_alpha((come * if p.dark { 130.0 } else { 70.0 }) as u8);
         let modal = egui::Modal::new(egui::Id::unique("dialog")).frame(egui::Frame::NONE).backdrop_color(dim);
         let r = modal.show(ui.ctx(), |ui| _ = ui.with_visual_transform(grow, |ui| frame.show(ui, |ui| {
@@ -527,7 +473,7 @@ impl<'a> App<'a> {
         }
         let mut wanted = None;
         let area = egui::Area::new(egui::Id::unique("toasts")).order(egui::Order::Foreground);
-        area.anchor(egui::Align2::RIGHT_BOTTOM, vec2(-PAD, -56.0)).show(ctx, |ui| {
+        area.anchor(egui::Align2::RIGHT_BOTTOM, vec2(-EDGE, -EDGE)).show(ctx, |ui| {
             for t in st.toasts.iter_mut().rev().take(4) {
                 let (age, left) = ((now - t.born).as_secs_f32(), t.until.map_or(f32::MAX, |end| (end - now).as_secs_f32()));
                 let (come, stay) = if calm { (1.0, 1.0) } else { (egui::emath::easing::cubic_out((age / IN).min(1.0)), (left / OUT).min(1.0)) };
@@ -538,7 +484,7 @@ impl<'a> App<'a> {
                 ui.with_visual_transform(rise, |ui| {
                     ui.multiply_opacity(come * stay);
                     let edge = if t.error { egui::Stroke::new(1.0, p.bad.gamma_multiply(0.7)) } else { p.rim() };
-                    let frame = egui::Frame::new().fill(p.float).stroke(edge).corner_radius(10).shadow(p.shadow(8));
+                    let frame = egui::Frame::new().fill(p.float).stroke(edge).corner_radius(8).shadow(p.shadow(8));
                     frame.inner_margin(Margin::symmetric(14, 10)).show(ui, |ui| {
                         ui.set_max_width(420.0);
                         ui.horizontal(|ui| {
@@ -564,16 +510,25 @@ impl<'a> App<'a> {
         let st = &mut *self.st;
         while let Ok(call) = st.calls.try_recv() {
             match call {
+                // On Wayland a window cannot come to the front by itself, but a new one opens there.
+                Call::Show if native_wayland() => {
+                    let (focused, full) = ctx.input(|i| (i.viewport().focused == Some(true), i.viewport().maximized == Some(true)));
+                    // One that has just opened is already on its way.
+                    if !focused && self.born.elapsed() > Duration::from_secs(1) {
+                        st.size = Some((ctx.content_rect().size() * ctx.zoom_factor(), full));
+                        st.exit = Exit::Again;
+                        self.leaving = true;
+                        ctx.send_viewport_cmd(ViewportCommand::Close);
+                        return;
+                    }
+                }
                 Call::Show => {
                     ctx.send_viewport_cmd(ViewportCommand::Minimized(false));
                     ctx.send_viewport_cmd(ViewportCommand::Focus);
-                    // On Wayland a window can only ask to come to the front.
-                    if native_wayland() && !ctx.input(|i| i.viewport().focused == Some(true)) {
-                        ctx.send_viewport_cmd(ViewportCommand::RequestUserAttention(egui::UserAttentionType::Informational));
-                    }
                 }
                 Call::Quit => {
                     st.exit = Exit::Quit;
+                    self.leaving = true;
                     ctx.send_viewport_cmd(ViewportCommand::Close);
                     return;
                 }
@@ -581,7 +536,7 @@ impl<'a> App<'a> {
         }
         let (closing, minimized) = ctx.input(|i| (i.viewport().close_requested(), i.viewport().minimized == Some(true)));
         st.engine.set_visible(!minimized);
-        if st.tray.is_some() && (closing || minimized) {
+        if !self.leaving && st.tray.is_some() && (closing || minimized) {
             st.exit = Exit::Tray;
             if !closing {
                 ctx.send_viewport_cmd(ViewportCommand::Close);
@@ -613,33 +568,40 @@ impl eframe::App for App<'_> {
         if !self.st.paused {
             self.st.snap = self.st.engine.shared.snapshot();
         }
-        self.tabs(ui);
-        self.status(ui);
         let (p, st) = (self.pal, &mut *self.st);
-        inspector::show(ui, &p, st);
-        // Every page reaches the edges of the window.
-        let frame = egui::Frame::new().fill(p.panel);
-        egui::CentralPanel::default().frame(frame).show(ui, |ui| {
-            if st.snap.seq == 0 {
-                ui.centered_and_justified(egui::Ui::spinner);
-                return;
-            }
-            // Another page fades in instead of flashing up.
-            ui.multiply_opacity(motion::appear(&ctx, egui::Id::unique(("page", st.page as u8)), 0.16));
-            match st.page {
-                Page::Processes => procs::show(ui, &p, st, 0),
-                Page::Users => procs::show(ui, &p, st, 1),
-                Page::Details => procs::show(ui, &p, st, 2),
-                Page::Performance => performance::show(ui, &p, st),
-                Page::Startup => lists::startup(ui, &p, st),
-                Page::Services => lists::services(ui, &p, st),
-                Page::Settings => settings::show(ui, &p, st),
-            }
+        frame::ground(ui.painter(), &p, ctx.content_rect());
+        frame::pages(ui, &p, st);
+        egui::CentralPanel::default().frame(egui::Frame::NONE).show(ui, |ui| {
+            frame::sheet(ui, &p);
+            frame::bar(ui, &p, st);
+            inspector::show(ui, &p, st);
+            egui::CentralPanel::default().frame(egui::Frame::NONE).show(ui, |ui| {
+                if st.snap.seq == 0 {
+                    ui.centered_and_justified(egui::Ui::spinner);
+                    return;
+                }
+                // Another page fades in instead of flashing up.
+                ui.multiply_opacity(motion::appear(&ctx, egui::Id::unique(("page", st.page as u8)), 0.16));
+                match st.page {
+                    Page::Processes => procs::show(ui, &p, st, 0),
+                    Page::Users => procs::show(ui, &p, st, 1),
+                    Page::Details => procs::show(ui, &p, st, 2),
+                    Page::Performance => performance::show(ui, &p, st),
+                    Page::Startup => lists::startup(ui, &p, st),
+                    Page::Services => lists::services(ui, &p, st),
+                    Page::Settings => settings::show(ui, &p, st),
+                }
+            });
         });
         self.dialogs(ui);
         self.toasts(&ctx);
         let st = &mut *self.st;
-        st.cfg.page = PAGES.iter().position(|x| x.0 == st.page).unwrap_or(0);
+        let page = frame::PAGES.iter().position(|x| x.0 == st.page).unwrap_or(0);
+        if page != st.cfg.page && st.page == Page::Settings {
+            // The user may have changed it in the settings of the desktop.
+            st.engine.request(Job::Shortcut);
+        }
+        st.cfg.page = page;
         if st.cfg != st.saved && !ctx.input(|i| i.pointer.any_down()) {
             st.cfg.save();
             st.saved = st.cfg.clone();
@@ -650,52 +612,4 @@ impl eframe::App for App<'_> {
 /// Wayland does not let a program keep itself on top or bring itself to the front.
 fn native_wayland() -> bool {
     cfg!(target_os = "linux") && std::env::var_os("WAYLAND_DISPLAY").is_some_and(|v| !v.is_empty())
-}
-
-fn search(ui: &mut Ui, p: &Palette, st: &mut State, width: f32) {
-    let id = egui::Id::unique("search");
-    let focus = motion::blend(ui.ctx(), id.with("ring"), ui.memory(|m| m.has_focus(id)));
-    let ring = egui::Stroke::new(2.0 * focus, p.accent.gamma_multiply(0.55 * focus));
-    let r = egui::Frame::new().fill(p.raised).corner_radius(ROUND).inner_margin(Margin::symmetric(8, 0)).show(ui, |ui| {
-        ui.allocate_ui_with_layout(vec2(width - 16.0, 30.0), Layout::left_to_right(Align::Center), |ui| {
-            ui.set_min_size(vec2(width - 16.0, 30.0));
-            ui.spacing_mut().item_spacing.x = 6.0;
-            let (rect, _) = ui.allocate_exact_size(vec2(16.0, 16.0), Sense::hover());
-            icons::paint(ui.painter(), rect, Icon::Search, p.muted);
-            let clear = if st.query.is_empty() { 0.0 } else { 30.0 };
-            let edit = egui::TextEdit::singleline(&mut st.query)
-                .id(id)
-                .hint_text("Search (Ctrl+F)")
-                .frame(egui::Frame::NONE)
-                .align(egui::Align2::LEFT_CENTER)
-                .min_size(vec2(0.0, 28.0))
-                .desired_width(ui.available_width() - clear);
-            let r = ui.add(edit);
-            if std::mem::take(&mut st.focus_search) {
-                r.request_focus();
-            }
-            if !st.query.is_empty() && widgets::icon_button(ui, p, Icon::Close, "Clear").clicked() {
-                st.query.clear();
-            }
-        });
-    });
-    ui.painter().rect_stroke(r.response.rect, ROUND, ring, egui::StrokeKind::Outside);
-}
-
-/// The computer in a few words. `load` is left out where the page already shows it larger.
-fn summary(ui: &mut Ui, p: &Palette, s: &Snapshot, load: bool) {
-    let gpu = s.gpus.iter().filter_map(|g| g.util).reduce(f32::max);
-    let mut items = vec![(format!("{} processes", format::count(s.procs.len() as u64)), "0,000 processes")];
-    if load {
-        items.push((format!("CPU {:.0}%", s.cpu.usage), "CPU 100%"));
-        items.push((format!("Memory {:.0}%", s.mem.percent()), "Memory 100%"));
-        items.extend(gpu.map(|v| (format!("GPU {v:.0}%"), "GPU 100%")));
-    }
-    for (text, widest) in items {
-        // Fixed widths, so the line does not jitter with every update.
-        let width = widgets::text_width(ui, widest, egui::FontId::proportional(BODY));
-        ui.add_space(INSET);
-        let (rect, _) = ui.allocate_exact_size(vec2(width, 28.0), Sense::hover());
-        widgets::text_in(ui, rect, egui::Align2::LEFT_CENTER, &text, BODY, p.muted);
-    }
 }

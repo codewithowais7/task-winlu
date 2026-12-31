@@ -1,11 +1,12 @@
 //! Startup apps and services.
 
-use super::theme::{BODY, EDGE, PAD, Palette, strong};
-use super::{State, format as f, icons, widgets};
+use super::icons::{self, Icon};
+use super::theme::{CELL, EDGE, INSET, Palette};
+use super::{State, format as f, theme, widgets};
 use crate::platform;
 use crate::telemetry::engine::Job;
 use crate::telemetry::model::*;
-use eframe::egui::{self, Align, Align2, RichText, Sense, Ui, vec2};
+use eframe::egui::{self, Align, Align2, RichText, Sense, Stroke, Ui, vec2};
 use egui_extras::{Column, TableBuilder};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -53,8 +54,7 @@ fn ready<T>(ui: &mut Ui, p: &Palette, list: Option<Result<Arc<Vec<T>>, String>>)
     }
 }
 
-/// `above` is drawn over the first title, as in the process tables.
-fn table<'a>(ui: &'a mut Ui, id: &str, titles: &[&str], cols: Vec<Column>, p: &Palette, above: Option<&mut dyn FnMut(&mut Ui)>) -> egui_extras::Table<'a> {
+fn table<'a>(ui: &'a mut Ui, id: &str, titles: &[&str], cols: Vec<Column>, p: &Palette) -> egui_extras::Table<'a> {
     ui.visuals_mut().table.cell_margin = egui::Margin::ZERO;
     ui.spacing_mut().item_spacing.x = 0.0;
     let mut b = TableBuilder::new(ui)
@@ -66,18 +66,15 @@ fn table<'a>(ui: &'a mut Ui, id: &str, titles: &[&str], cols: Vec<Column>, p: &P
     for c in cols {
         b = b.column(c.clip(true));
     }
-    let mut above = above;
-    let above_first = above.is_some();
-    b.header(if above.is_some() { 72.0 } else { 36.0 }, |mut h| {
+    b.header(34.0, |mut h| {
         for (i, t) in titles.iter().enumerate() {
             h.col(|ui| {
                 let all = ui.max_rect();
-                let line = all.with_min_y(all.bottom() - if above_first { 32.0 } else { 36.0 }).with_min_x(all.left() + pad(i));
-                widgets::text_in(ui, line, Align2::LEFT_CENTER, t, 12.5, p.muted);
-                if i == 0 && let Some(draw) = above.take() {
-                    let at = egui::Rect::from_min_size(all.min + vec2(pad(0), 10.0), vec2(all.width(), 26.0));
-                    ui.scope_builder(egui::UiBuilder::new().max_rect(at).layout(egui::Layout::left_to_right(Align::Center)), |ui| draw(ui));
+                if i > 0 {
+                    ui.painter().vline(all.left() + 0.5, all.y_range(), Stroke::new(1.0, p.border));
                 }
+                let line = all.with_min_x(all.left() + pad(i)).with_min_y(all.bottom() - 23.0).with_max_y(all.bottom() - 5.0);
+                widgets::text_in(ui, line, Align2::LEFT_CENTER, t, CELL, p.muted);
             });
         }
     })
@@ -85,7 +82,7 @@ fn table<'a>(ui: &'a mut Ui, id: &str, titles: &[&str], cols: Vec<Column>, p: &P
 
 /// Space before the text of a column.
 fn pad(column: usize) -> f32 {
-    if column == 0 { EDGE } else { PAD }
+    if column == 0 { EDGE } else { INSET }
 }
 
 /// A column that follows the width of the window.
@@ -95,7 +92,7 @@ fn rest() -> Column {
 
 fn text(ui: &mut Ui, s: &str, color: egui::Color32) {
     ui.add_space(pad(1));
-    let r = ui.add(egui::Label::new(RichText::new(s).color(color)).truncate());
+    let r = ui.add(egui::Label::new(RichText::new(s).size(CELL).color(color)).truncate());
     if s.len() > 24 {
         r.on_hover_text(s);
     }
@@ -119,16 +116,16 @@ pub fn startup(ui: &mut Ui, p: &Palette, st: &mut State) {
             Column::initial(84.0),
             Column::initial(148.0),
         ];
-        table(ui, "startup", &["Name", "Command", "Type", "Scope", "Status"], cols, p, None).body(|body| {
-            body.rows(40.0, list.len(), |mut row| {
+        table(ui, "startup", &["Name", "Command", "Type", "Scope", "Status"], cols, p).body(|body| {
+            body.rows(36.0, list.len(), |mut row| {
                 let at = row.index();
                 let i = list[at];
                 row.col(|ui| {
-                    widgets::row_back(ui, p, page, false, hover == Some(at));
+                    widgets::row_back(ui, page, widgets::row_veil(p, false, hover == Some(at)));
                     ui.add_space(pad(0));
-                    let (at, _) = ui.allocate_exact_size(vec2(20.0, 20.0), Sense::hover());
+                    let (at, _) = ui.allocate_exact_size(vec2(16.0, 16.0), Sense::hover());
                     if !st.thumbs.paint(ui, at, &platform::icon_key(&i.command).into(), 1.0) {
-                        icons::paint(ui.painter(), at.shrink(1.5), icons::Icon::Program, p.muted.gamma_multiply(0.7));
+                        icons::paint(ui.painter(), at, Icon::Program, p.accent);
                     }
                     text(ui, &i.name, p.text);
                 });
@@ -176,14 +173,10 @@ pub fn services(ui: &mut Ui, p: &Palette, st: &mut State) {
         .filter(|s| (!st.lists.running_only || s.running) && hit(&st.query, &[&s.id, &s.description, &s.state, &s.startup]))
         .collect();
     let mut run = None;
-    let running = all.iter().filter(|s| s.running).count();
-    let words = [format!("All {}", all.len()), format!("Running {running}")];
-    let only = &mut st.lists.running_only;
-    let mut above = |ui: &mut Ui| _ = widgets::choice(ui, p, only, &[(false, &words[0]), (true, &words[1])]);
     let page = ui.max_rect();
     let hover = st.lists.hover.take();
     if list.is_empty() {
-        let at = page.with_min_y(page.top() + 72.0);
+        let at = page.with_min_y(page.top() + 34.0);
         ui.scope_builder(egui::UiBuilder::new().max_rect(at), |ui| widgets::empty(ui, p, "Nothing matches", "Press Esc to clear the search."));
     }
     ui.scope(|ui| {
@@ -195,7 +188,7 @@ pub fn services(ui: &mut Ui, p: &Palette, st: &mut State) {
             Column::initial(112.0),
             Column::initial(88.0),
         ];
-        table(ui, "services", &["Name", "Description", "PID", "Status", "Startup", "Scope"], cols, p, Some(&mut above)).body(|body| {
+        table(ui, "services", &["Name", "Description", "PID", "Status", "Startup", "Scope"], cols, p).body(|body| {
             body.rows(28.0, list.len(), |mut row| {
                 let at = row.index();
                 let s = list[at];
@@ -203,7 +196,7 @@ pub fn services(ui: &mut Ui, p: &Palette, st: &mut State) {
                 let selected = st.lists.selected.as_ref() == Some(&key);
                 row.set_selected(selected);
                 row.col(|ui| {
-                    widgets::row_back(ui, p, page, selected, hover == Some(at));
+                    widgets::row_back(ui, page, widgets::row_veil(p, selected, hover == Some(at)));
                     ui.add_space(pad(0) - pad(1));
                     text(ui, s.id.trim_end_matches(".service"), p.text);
                 });
@@ -227,7 +220,7 @@ pub fn services(ui: &mut Ui, p: &Palette, st: &mut State) {
                     st.lists.selected = Some(key);
                 }
                 // Rows here keep a fixed order, so a menu bound to the row is safe.
-                r.context_menu(|ui| {
+                egui::Popup::context_menu(&r).style(theme::menu).show(|ui| {
                     ui.set_min_width(vec2(170.0, 0.0).x);
                     for (op, label) in operations(s) {
                         if ui.button(label).clicked() {
@@ -265,28 +258,39 @@ fn operate(st: &mut State, s: &Service, op: ServiceOp) {
     }
 }
 
-/// What can be done with the selected service, for the status bar.
+/// Which services are listed.
+pub fn service_filter(ui: &mut Ui, p: &Palette, st: &mut State) {
+    let Some(Ok(all)) = st.engine.shared.services() else { return };
+    let words = [format!("All {}", all.len()), format!("Running {}", all.iter().filter(|s| s.running).count())];
+    widgets::choice(ui, p, &mut st.lists.running_only, &[(false, &words[0]), (true, &words[1])]);
+}
+
+/// What can be done with the selected service, from right to left.
 pub fn service_actions(ui: &mut Ui, p: &Palette, st: &mut State) {
     let Some(Ok(all)) = st.engine.shared.services() else { return };
     let selected = st.lists.selected.as_ref().and_then(|k| all.iter().find(|s| s.id == k.0 && s.user == k.1));
     let Some(s) = selected else {
-        ui.add_space(PAD);
-        ui.label(RichText::new("Select a service to control it").color(p.muted));
+        ui.label(RichText::new("Select a service to control it").size(CELL).color(p.muted));
         return;
     };
+    let named = ui.available_width() > 360.0;
     for (op, label) in operations(s).into_iter().rev() {
-        if widgets::button(ui, p, label).clicked() {
+        let icon = match op {
+            ServiceOp::Start | ServiceOp::Enable => Icon::Play,
+            ServiceOp::Restart => Icon::Restart,
+            ServiceOp::Stop | ServiceOp::Disable => Icon::End,
+        };
+        let r = if named { widgets::action(ui, p, icon, label) } else { widgets::icon_button(ui, p, icon, label) };
+        if r.clicked() {
             operate(st, s, op);
         }
     }
-    ui.add(egui::Label::new(RichText::new(&s.id).font(strong(BODY)).color(p.text)).truncate());
 }
 
-pub fn startup_count(ui: &mut Ui, p: &Palette, st: &State) {
-    let Some(Ok(all)) = st.engine.shared.startup() else { return };
-    let on = all.iter().filter(|i| i.enabled).count();
-    ui.add_space(PAD);
-    ui.label(RichText::new(format!("{on} of {} start when you sign in", all.len())).color(p.muted));
+/// How many of the programs start by themselves.
+pub fn startup_count(st: &State) -> Option<String> {
+    let all = st.engine.shared.startup()?.ok()?;
+    Some(format!("{} of {} on", all.iter().filter(|i| i.enabled).count(), all.len()))
 }
 
 #[cfg(test)]

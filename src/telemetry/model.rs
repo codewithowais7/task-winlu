@@ -329,6 +329,8 @@ pub enum Action {
     OpenLocation(String),
     /// Shows where the newest version is.
     GetUpdate,
+    /// Whether the keys in `platform::SHORTCUT` open Task Winlu.
+    SetShortcut(bool),
     Startup(StartupItem, bool),
     Service { id: String, user: bool, op: ServiceOp },
 }
@@ -346,6 +348,7 @@ impl Action {
             Self::SetAffinity(r, _) => format!("Set CPU affinity of {}", p(r)),
             Self::OpenLocation(_) => "Open file location".into(),
             Self::GetUpdate => "Open the download page".into(),
+            Self::SetShortcut(_) => "Change the shortcut".into(),
             Self::Startup(i, true) => format!("Enable {}", i.name),
             Self::Startup(i, false) => format!("Disable {}", i.name),
             Self::Service { id, op, .. } => format!("{} {id}", capital(op.verb())),

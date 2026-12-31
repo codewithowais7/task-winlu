@@ -7,12 +7,14 @@ mod end;
 mod first;
 mod gpu;
 mod icon;
+mod shortcut;
 mod sockets;
 mod web;
 
 pub use end::watch_end;
 pub use first::first_copy;
 pub use icon::{icon, icon_key};
+pub use shortcut::{SHORTCUT, SHORTCUT_NOTE, installed, set_shortcut, shortcut};
 pub use web::{fetch, open_page};
 
 use super::{Collector, Control, GpuProbe, Wishes};
@@ -102,7 +104,10 @@ fn read_wishes(answer: &str) -> Wishes {
     let wish = |key: &str| get("org.freedesktop.appearance", key).as_u64().map(|v| v == 1);
     // GNOME has two settings against motion, and one does not change the other.
     let still = get("org.gnome.desktop.interface", "enable-animations").as_bool().map(|on| !on);
-    Wishes { dark: wish("color-scheme"), calm: [wish("reduced-motion"), still].into_iter().flatten().reduce(|a, b| a || b) }
+    // Three parts from 0 to 1. Anything beyond means that the user chose no colour.
+    let part = |i: usize| get("org.freedesktop.appearance", "accent-color")[i].as_f64().filter(|v| (0.0..=1.0).contains(v));
+    let accent = (|| Some([part(0)?, part(1)?, part(2)?].map(|v| (v * 255.0).round() as u8)))();
+    Wishes { dark: wish("color-scheme"), calm: [wish("reduced-motion"), still].into_iter().flatten().reduce(|a, b| a || b), accent }
 }
 
 /// For what the included typeface does not cover. Best first.
@@ -194,7 +199,7 @@ mod tests {
             let groups = format!(r#"{{"org.freedesktop.appearance":{{{look}}},"org.gnome.desktop.interface":{{{gnome}}}}}"#);
             read_wishes(&format!(r#"{{"type":"a{{sa{{sv}}}}","data":[{groups}]}}"#))
         };
-        let wishes = |dark, calm| Wishes { dark, calm };
+        let wishes = |dark, calm| Wishes { dark, calm, accent: None };
         let (dark, light) = (r#""color-scheme":{"type":"u","data":1}"#, r#""color-scheme":{"type":"u","data":2}"#);
         let (moves, still) = (r#""reduced-motion":{"type":"u","data":0}"#, r#""reduced-motion":{"type":"u","data":1}"#);
         let (on, off) = (r#""enable-animations":{"type":"b","data":true}"#, r#""enable-animations":{"type":"b","data":false}"#);
@@ -205,6 +210,9 @@ mod tests {
         // Before GNOME 50 there was only the second one, and other desktops may have none.
         assert_eq!(answer(dark, off), wishes(Some(true), Some(true)));
         assert_eq!(answer(r#""color-scheme":{"type":"u","data":0}"#, ""), wishes(Some(false), None));
+        let accent = |c: &str| answer(&format!(r#""accent-color":{{"type":"(ddd)","data":[{c}]}}"#), "").accent;
+        assert_eq!(accent("0.9137,0.3294,0.1255"), Some([233, 84, 32]));
+        assert_eq!([accent("-1.0,-1.0,-1.0"), accent("")], [None; 2]);
         assert_eq!(["", "Call failed", "{}", r#"{"data":[]}"#].map(read_wishes), [Wishes::default(); 4]);
     }
 

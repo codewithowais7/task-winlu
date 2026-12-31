@@ -11,6 +11,8 @@ use std::time::{Duration, Instant};
 
 const REFRESH: Duration = Duration::from_secs(2);
 
+pub const WIDTH: f32 = 316.0;
+
 #[derive(Default)]
 pub struct Inspector {
     target: Option<ProcRef>,
@@ -48,8 +50,8 @@ pub fn show(ui: &mut Ui, p: &Palette, st: &mut State) {
     }
     let snap = st.snap.clone();
     let proc = snap.procs.iter().find(|q| q.pid == target.pid && q.start == target.start);
-    let frame = egui::Frame::new().fill(p.bg.lerp_to_gamma(p.panel, 0.5)).inner_margin(egui::Margin { left: EDGE as i8, right: 0, top: 14, bottom: 0 });
-    let panel = egui::Panel::right("inspector").default_size(348.0).min_size(288.0).max_size(560.0).drag_to_open(false).frame(frame);
+    let frame = egui::Frame::new().inner_margin(egui::Margin { left: EDGE as i8, right: 0, top: 12, bottom: 0 });
+    let panel = egui::Panel::right("inspector").default_size(WIDTH).min_size(288.0).max_size(560.0).drag_to_open(false).frame(frame);
     let mut open = st.inspector.open;
     let shown = panel.show_collapsible(ui, &mut open, |ui| {
         widgets::beside_bar(ui, |ui| ui.horizontal(|ui| {
@@ -61,10 +63,10 @@ pub fn show(ui: &mut Ui, p: &Palette, st: &mut State) {
                     if let Some(q) = proc {
                         let (at, _) = ui.allocate_exact_size(egui::vec2(28.0, 28.0), egui::Sense::hover());
                         if !st.thumbs.paint(ui, at, &q.icon, 1.0) {
-                            icons::paint(ui.painter(), at.shrink(2.0), Icon::Program, p.muted);
+                            icons::paint(ui.painter(), at.shrink(2.0), Icon::Program, p.accent);
                         }
                     }
-                    ui.add(egui::Label::new(RichText::new(&target.name).font(strong(16.0)).color(p.text)).truncate());
+                    ui.add(egui::Label::new(RichText::new(&target.name).font(strong(15.0)).color(p.text)).truncate());
                 });
             });
         }));
@@ -120,7 +122,7 @@ pub fn show(ui: &mut Ui, p: &Palette, st: &mut State) {
                     let (r, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 4.0), egui::Sense::hover());
                     ui.painter().rect_filled(r, 2.0, p.raised);
                     let w = r.width() * (*v as f64 / max as f64) as f32;
-                    ui.painter().rect_filled(egui::Rect::from_min_size(r.min, egui::vec2(w, 4.0)), 2.0, p.muted);
+                    ui.painter().rect_filled(egui::Rect::from_min_size(r.min, egui::vec2(w, 4.0)), 2.0, p.accent);
                 }
             });
             section(ui, p, d.files_label, d.files.len(), false, |ui| list(ui, p, &d.files, "None that you may see."));

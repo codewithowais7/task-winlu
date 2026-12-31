@@ -8,7 +8,7 @@ use crate::platform::{Collector, smbios};
 use crate::telemetry::engine::unix_now;
 use crate::telemetry::model::*;
 use std::collections::{HashMap, HashSet};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 use windows_sys::Wdk::System::SystemInformation::NtQuerySystemInformation;
 use windows_sys::Wdk::System::Threading::NtQueryInformationProcess;
 use windows_sys::Win32::Foundation::*;
@@ -396,10 +396,21 @@ impl Windows {
         let windows = window_owners();
         let with_window: HashSet<Str> =
             procs.iter().filter(|p| windows.contains(&p.pid) && !p.exe.is_empty()).map(|p| p.exe.clone()).collect();
-        for p in procs.iter_mut().filter(|p| with_window.contains(&p.exe)) {
-            let title = self.titles.entry(p.exe.clone()).or_insert_with(|| description(&p.exe).map(Into::into));
-            p.app = Some(title.clone().unwrap_or_else(|| p.name.clone()));
-            p.kind = ProcKind::App;
+        let begin = Instant::now();
+        // Programs with a window first: their names may not wait.
+        for in_front in [true, false] {
+            for p in procs.iter_mut().filter(|p| !p.exe.is_empty() && with_window.contains(&p.exe) == in_front) {
+                if !in_front && begin.elapsed() > NAMING && !self.titles.contains_key(&p.exe) {
+                    continue;
+                }
+                let title = self.titles.entry(p.exe.clone()).or_insert_with(|| description(&p.exe).map(Into::into)).clone();
+                if in_front {
+                    p.app = Some(title.unwrap_or_else(|| p.name.clone()));
+                    p.kind = ProcKind::App;
+                } else {
+                    p.app = title;
+                }
+            }
         }
     }
 }
@@ -547,6 +558,10 @@ fn window_owners() -> HashSet<u32> {
     unsafe { EnumWindows(Some(each), (&raw mut set) as LPARAM) };
     set
 }
+
+/// Reading names from many files at once takes a while on a slow disk. After this much time the
+/// rest waits for the next round.
+const NAMING: Duration = Duration::from_millis(60);
 
 /// `FileDescription` from an executable's version resource, e.g. "Google Chrome".
 fn description(exe: &str) -> Option<String> {

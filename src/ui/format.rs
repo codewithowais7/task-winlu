@@ -16,6 +16,35 @@ fn scaled(mut v: f64, units: &[&str]) -> String {
     format!("{v:.digits$} {}", units[i])
 }
 
+/// One digit after the point, and a plain "0" for nothing.
+fn tenths(v: f64) -> String {
+    let t = (v.max(0.0) * 10.0).round() as u64;
+    if t == 0 { "0".into() } else { format!("{}.{}", count(t / 10), t % 10) }
+}
+
+// The columns of a table keep to one unit, so that the rows can be compared at a glance.
+
+pub fn table_bytes(v: u64) -> String {
+    tenths(v as f64 / 1_048_576.0) + " MB"
+}
+
+pub fn table_rate(v: f32) -> String {
+    speed(f64::from(v) / 1_048_576.0) + " MB/s"
+}
+
+pub fn table_bits(v: f32) -> String {
+    speed(f64::from(v) * 8.0 / 1e6) + " Mbps"
+}
+
+/// Beyond a thousand nobody misses the tenths, and the column is narrow.
+fn speed(v: f64) -> String {
+    if v < 999.95 { tenths(v) } else { count(v.round() as u64) }
+}
+
+pub fn table_pct(v: f32) -> String {
+    tenths(v.into()) + "%"
+}
+
 /// Bytes per second.
 pub fn rate(v: f32) -> String {
     if v < 1.0 { "0 KB/s".into() } else { format!("{}/s", bytes(v.max(1024.0 * 0.1) as u64)) }
@@ -111,6 +140,14 @@ fn local(unix: f64) -> (i32, i32, i32, i32, i32, i32) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_column_keeps_to_one_unit() {
+        assert_eq!([0, 40 << 10, 528 << 10, 4_584_243_200].map(table_bytes), ["0 MB", "0 MB", "0.5 MB", "4,371.9 MB"]);
+        assert_eq!([0.0, 30e3, 12.0 * 1_048_576.0].map(table_rate), ["0 MB/s", "0 MB/s", "12.0 MB/s"]);
+        assert_eq!([0.0, 12_500.0, 125e6].map(table_bits), ["0 Mbps", "0.1 Mbps", "1,000 Mbps"]);
+        assert_eq!([0.0, 0.04, 21.34, 100.0].map(table_pct), ["0%", "0%", "21.3%", "100.0%"]);
+    }
 
     #[test]
     fn units() {

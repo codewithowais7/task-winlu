@@ -443,7 +443,12 @@ fn cpu_fixed() -> Cpu {
 
 /// Module facts that systemd reads from firmware as root and publishes through udev.
 fn memory_modules() -> Mem {
-    let text = read("/run/udev/data/+dmi:id").unwrap_or_default();
+    modules(&read("/run/udev/data/+dmi:id").unwrap_or_default())
+}
+
+fn modules(text: &str) -> Mem {
+    // What systemd writes when the firmware does not know, as in many virtual machines.
+    let known = |v: &String| !matches!(v.as_str(), "Unknown" | "Other" | "<OUT OF SPEC>");
     let mut m = Mem::default();
     let (mut used, mut slots) = (0, 0);
     for i in 0..64 {
@@ -459,8 +464,8 @@ fn memory_modules() -> Mem {
         }
         used += 1;
         m.speed_mts = m.speed_mts.or(get("CONFIGURED_SPEED_MTS").or(get("SPEED_MTS")).and_then(|s| s.parse().ok()));
-        m.form = m.form.take().or(get("FORM_FACTOR"));
-        m.kind = m.kind.take().or(get("TYPE"));
+        m.form = m.form.take().or(get("FORM_FACTOR").filter(known));
+        m.kind = m.kind.take().or(get("TYPE").filter(known));
     }
     m.slots = (slots > 0).then_some((used, slots));
     m
@@ -627,6 +632,17 @@ mod tests {
     fn cpu_line_counts_iowait_as_idle() {
         assert_eq!(parse_cpu_line("cpu0 10 0 5 80 5 0 0 0 3 0"), Some((15, 100)));
         assert_eq!(parse_cpu_line("cpu0 1"), None);
+    }
+
+    #[test]
+    fn memory_facts_that_the_firmware_does_not_know_stay_empty() {
+        let facts = |kind: &str, form: &str| {
+            let of = |k: &str, v: &str| format!("E:MEMORY_DEVICE_0_{k}={v}\n");
+            let m = modules(&(of("LOCATOR", "DIMM 0") + &of("SIZE", "8589934592") + &of("TYPE", kind) + &of("FORM_FACTOR", form)));
+            (m.kind, m.form, m.slots)
+        };
+        assert_eq!(facts("DDR5", "SODIMM"), (Some("DDR5".into()), Some("SODIMM".into()), Some((1, 1))));
+        assert_eq!(facts("Unknown", "Other"), (None, None, Some((1, 1))));
     }
 
     /// Runs against the real machine: a spinning thread must show up as load.

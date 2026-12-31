@@ -9,7 +9,7 @@ mod sockets;
 
 pub use icon::{icon, icon_key};
 
-use super::{Collector, Control, Fonts, GpuProbe};
+use super::{Collector, Control, GpuProbe};
 use crate::telemetry::model::{Action, ActionError};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -61,15 +61,26 @@ pub fn run_elevated(action: &Action) -> Result<String, ActionError> {
     }
 }
 
-pub fn system_fonts() -> Fonts {
+/// Whether the desktop asks for dark windows. The portal knows it on GNOME, KDE and others.
+pub fn prefers_dark() -> Option<bool> {
+    let portal = ["org.freedesktop.portal.Desktop", "/org/freedesktop/portal/desktop", "org.freedesktop.portal.Settings"];
+    let mut c = Command::new("busctl");
+    c.args(["--user", "--timeout=2", "call"]).args(portal);
+    c.args(["Read", "ss", "org.freedesktop.appearance", "color-scheme"]).stdin(Stdio::null());
+    says_dark(&String::from_utf8_lossy(&c.output().ok()?.stdout))
+}
+
+/// Reads an answer such as `v v u 1`. 1 stands for dark, 2 for light and 0 for no wish.
+fn says_dark(answer: &str) -> Option<bool> {
+    let wish: u32 = answer.trim().rsplit(' ').next()?.parse().ok()?;
+    Some(wish == 1)
+}
+
+/// For what the included typeface does not cover. Best first.
+pub fn system_fonts() -> Vec<PathBuf> {
     let t = Path::new("/usr/share/fonts/truetype");
     let ubuntu = ["ubuntu/UbuntuSans[wdth,wght].ttf", "ubuntu/Ubuntu[wdth,wght].ttf"].map(|f| t.join(f));
-    let with = |last: &str| ubuntu.iter().cloned().chain([t.join(last)]).collect();
-    Fonts {
-        text: with("noto/NotoSans-Regular.ttf"),
-        strong: with("noto/NotoSans-Bold.ttf"),
-        mono: vec![t.join("ubuntu/UbuntuSansMono[wght].ttf"), t.join("ubuntu/UbuntuMono[wght].ttf")],
-    }
+    ubuntu.into_iter().chain([t.join("noto/NotoSans-Regular.ttf")]).collect()
 }
 
 fn read(path: impl AsRef<Path>) -> Option<String> {
@@ -135,6 +146,11 @@ fn pids() -> impl Iterator<Item = u32> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_clear_wish_makes_windows_dark() {
+        assert_eq!(["v v u 1\n", "v v u 0\n", "v u 2\n", ""].map(says_dark), [Some(true), Some(false), Some(false), None]);
+    }
 
     #[test]
     fn stat_with_hostile_name() {

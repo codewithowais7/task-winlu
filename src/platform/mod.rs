@@ -1,8 +1,8 @@
 //! Everything OS-specific sits behind these traits.
 
 use crate::telemetry::model::*;
+use eframe::egui;
 use std::collections::HashMap;
-use std::path::PathBuf;
 
 mod nvidia;
 mod picture;
@@ -21,12 +21,36 @@ use windows as os;
 pub use os::{PRIORITIES, collector, control, gpu_probe, icon, icon_key, is_admin, run_elevated, system_fonts};
 pub use picture::Picture;
 
-/// Font files, best first.
-pub struct Fonts {
-    pub text: Vec<PathBuf>,
-    /// Semibold. A variable font is set to that weight.
-    pub strong: Vec<PathBuf>,
-    pub mono: Vec<PathBuf>,
+/// Gives the title bar the look of the app: its colours on Windows, dark or light elsewhere.
+pub fn title_bar(ctx: &egui::Context, window: &eframe::Frame, dark: bool, [back, text]: [egui::Color32; 2]) {
+    #[cfg(target_os = "windows")]
+    {
+        let _ = (ctx, dark);
+        let rgb = |c: egui::Color32| [c.r(), c.g(), c.b()];
+        os::title_bar(window, rgb(back), rgb(text));
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = (window, back, text);
+        let theme = if dark { egui::SystemTheme::Dark } else { egui::SystemTheme::Light };
+        ctx.send_viewport_cmd(egui::ViewportCommand::SetTheme(theme));
+    }
+}
+
+/// Whether the desktop asks for dark windows. `None` where egui finds out by itself.
+pub fn prefers_dark() -> Option<bool> {
+    #[cfg(target_os = "linux")]
+    return os::prefers_dark();
+    #[cfg(not(target_os = "linux"))]
+    None
+}
+
+/// Whether the user switched off animations for the whole system.
+pub fn calm() -> bool {
+    #[cfg(target_os = "windows")]
+    return os::calm();
+    #[cfg(not(target_os = "windows"))]
+    false
 }
 
 /// Periodic telemetry. Rates cover the time since the previous call.

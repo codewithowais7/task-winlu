@@ -12,7 +12,7 @@ A native task manager for Windows 10/11 and Ubuntu, written in Rust with egui. N
 
 | Page | Status | What you get |
 |---|---|---|
-| Processes | Done | Total CPU, memory, disk, network and GPU use with a 60-second trend above the columns. Real program icons, apps, tree or list view, search, sorting. End task, force kill, end tree, suspend, priority, CPU affinity, file location, properties |
+| Processes | Done | Total CPU, memory, disk, network and GPU use above the columns, with the last minute as a strip. Real program icons, apps, tree or list view, search, sorting. End task, force kill, end tree, suspend, priority, CPU affinity, file location, properties |
 | Performance | Done | CPU (overall and per core), memory, disks, network and GPU, from 60 seconds to 24 hours. Zoom, pan, hover values, CSV/JSON export |
 | Startup apps | Done | Turn programs on or off without deleting their entry, with program icons |
 | Services | Done | Start, stop, restart, enable and disable (systemd or Windows services) |
@@ -26,6 +26,8 @@ See the [roadmap](#roadmap) for what is planned.
 
 ## Better than the built-in tools
 
+- **Colour only means load.** The window is grey. A part of the computer turns pale yellow, amber and then red as it gets busier, so the cause of a slow computer stands out.
+- **Lists stretch like a rubber band** when you scroll past their end, with a touchpad and with a mouse wheel, and spring back.
 - **"What caused that spike?"** Hover a CPU, memory or disk chart, even hours later, to see the busiest programs at that moment.
 - **24 hours of history** that survives a restart. Periods when Taskdeck was not running stay visibly empty.
 - **It cannot kill the wrong process.** Processes are identified by ID and start time, so a reused ID is refused.
@@ -94,7 +96,7 @@ None. Taskdeck has no keys, accounts or servers, so there is no `.env` file to s
 
 ### Ubuntu
 
-Ubuntu 26.04, GNOME on Wayland, Core i7-14650HX (24 threads), RTX 4060, about 500 processes, updating every second. Ranges are from two runs of 8 to 12 seconds per row.
+Ubuntu 26.04, GNOME on Wayland, Core i7-14650HX (24 threads), RTX 4060, about 500 processes, updating every second. Ranges are from two runs of 8 to 12 seconds per row, made before the redesign.
 
 | | CPU, whole machine | CPU, one core | Private memory |
 |---|---|---|---|
@@ -102,7 +104,7 @@ Ubuntu 26.04, GNOME on Wayland, Core i7-14650HX (24 threads), RTX 4060, about 50
 | Performance page open | 0.08–0.21% | 2–5% | 143–146 MB |
 | Hidden in the tray | 0.02% | 0.5% | 34–36 MB |
 
-The Linux program is 13.8 MB. **The 40 MB memory goal is met only in the tray.** With a window open, about 50 MB is allocated memory and about 90 MB is code from the graphics driver, which every OpenGL program loads.
+The Linux program is 13.7 MB. **The 40 MB memory goal is met only in the tray.** With a window open, about 50 MB is allocated memory and about 90 MB is code from the graphics driver, which every OpenGL program loads.
 
 ### Windows
 
@@ -113,9 +115,9 @@ Windows 11 Home (build 26300), the same computer, about 325 processes, updating 
 | Processes page open | 0.03–0.06% | 0.8–1.4% | 112–127 MB |
 | Performance page open | 0.03–0.07% | 0.6–1.8% | 113–127 MB |
 | Started in the tray, window never opened | 0.01% | 0.2% | 32 MB |
-| Hidden in the tray after the window was open | 0.00–0.01% | 0.0–0.3% | 95–131 MB |
+| Hidden in the tray after the window was open | 0.00–0.01% | 0.0–0.3% | 94–131 MB |
 
-The Windows program is 7.2 MB. After the window has been open once, the graphics driver stays loaded, so **on Windows the 40 MB goal is met only until the window is first opened.**
+The Windows program is 7.3 MB. After the window has been open once, the graphics driver stays loaded, so **on Windows the 40 MB goal is met only until the window is first opened.**
 
 ## Limits
 
@@ -125,7 +127,8 @@ The Windows program is 7.2 MB. After the window has been open once, the graphics
 - **Per-process network** counts TCP only. Windows shows it to administrators only; Linux shows other users' processes to root only.
 - **Per-process disk on Windows** includes all reads and writes, such as pipes, because Windows does not separate them.
 - **Program icons on Linux** come from the PNG files of the icon theme. A program that ships only an SVG icon gets a plain symbol.
-- **The new design on Ubuntu** passes the linter from Windows, but has not been looked at on a real Ubuntu desktop yet.
+- **The new design on Ubuntu** was checked on Ubuntu 26.04 with GNOME 50 on Wayland, in a virtual machine without a real screen and with simulated mouse and touchpad input. Nobody has tried it with a real touchpad there yet.
+- **Less motion:** the app leaves out its movements when "Animation effects" is off in the Windows settings. This is covered by a unit test only. On Linux the app does not read such a setting yet.
 - **Intel GPUs on Linux** do not report utilization to normal users.
 - **Always on top** is not possible for a program on Wayland. Use the window's title bar menu.
 - **The tray on GNOME** needs the AppIndicator extension, which Ubuntu includes.
@@ -137,7 +140,7 @@ src/platform/    system calls, behind the traits in mod.rs (linux/ and windows/)
 src/telemetry/   data model, 24-hour history, background threads
 src/ui/          the pages
 scripts/         build and install scripts
-packaging/       app icons and the Linux app menu entry
+packaging/       app icons, typeface and the Linux app menu entry
 .github/         CI and issue templates
 ```
 
@@ -150,7 +153,9 @@ Settings are in `~/.config/taskdeck` or `%APPDATA%\Taskdeck\config`. History is 
 - [x] Test and fix on a real Windows 11 computer
 - [ ] Planned: test on Windows 10
 - [x] Icon inside the Windows `.exe`
-- [ ] Planned: check the new design on a real Ubuntu desktop
+- [x] Check the new design on an Ubuntu 26.04 desktop in a virtual machine
+- [ ] Planned: try it on a real Ubuntu computer with a touchpad
+- [ ] Planned: less motion on Linux when the desktop asks for it
 - [ ] Planned: `.deb` package and Windows installer
 - [ ] Planned: lower memory use while the window is open
 
@@ -160,4 +165,4 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) and the [Code of Conduct](CODE_OF_CONDUCT
 
 ## License
 
-[MIT](LICENSE), © 2026 Mohammad Owais
+[MIT](LICENSE), © 2026 Mohammad Owais. The app includes the [Inter](https://github.com/rsms/inter) typeface under the [SIL Open Font License](packaging/fonts/OFL.txt).

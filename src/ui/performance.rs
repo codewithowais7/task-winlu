@@ -2,7 +2,7 @@
 
 use super::export::{self, Named};
 use super::format as f;
-use super::theme::{Palette, strong};
+use super::theme::{BODY, EDGE, INSET, PAD, Palette, ROUND, strong};
 use super::{State, widgets};
 use crate::telemetry::history::{CULPRIT_RES, Culprits, Metric, Point, Window};
 use crate::telemetry::model::*;
@@ -33,6 +33,10 @@ enum Scale {
 }
 
 impl Scale {
+    /// Whether the scale has a known full load, which is what the colours stand for.
+    fn has_limit(self) -> bool {
+        matches!(self, Self::Percent | Self::Celsius)
+    }
     fn show(self, v: f32) -> String {
         match self {
             Self::Percent => whole(v),
@@ -55,7 +59,6 @@ impl Scale {
 struct Series {
     key: String,
     label: &'static str,
-    color: Color32,
     dashed: bool,
 }
 
@@ -71,7 +74,6 @@ struct Panel {
     title: String,
     subtitle: String,
     value: String,
-    color: Color32,
     spark: String,
     spark_max: Option<f32>,
     charts: Vec<Chart>,
@@ -88,24 +90,24 @@ fn watts(v: f32) -> String {
     format!("{v:.1} W")
 }
 
-fn one(title: &'static str, key: String, color: Color32) -> Chart {
-    let series = vec![Series { key, label: title, color, dashed: false }];
+fn one(title: &'static str, key: String) -> Chart {
+    let series = vec![Series { key, label: title, dashed: false }];
     Chart { title, series, scale: Scale::Percent, blame: None }
 }
 
-fn panels(s: &Snapshot, p: &Palette) -> Vec<Panel> {
-    let mut out = vec![cpu(s, p), memory(s, p)];
-    out.extend(s.disks.iter().map(|d| disk(d, p)));
-    out.extend(s.nets.iter().map(|n| net(n, p)));
-    out.extend(s.gpus.iter().map(|g| gpu(g, p)));
+fn panels(s: &Snapshot) -> Vec<Panel> {
+    let mut out = vec![cpu(s), memory(s)];
+    out.extend(s.disks.iter().map(disk));
+    out.extend(s.nets.iter().map(net));
+    out.extend(s.gpus.iter().map(gpu));
     out
 }
 
-fn cpu(s: &Snapshot, p: &Palette) -> Panel {
+fn cpu(s: &Snapshot) -> Panel {
     let c = &s.cpu;
-    let mut charts = vec![Chart { blame: Some(Metric::Cpu), ..one("Utilization", "cpu".into(), p.cpu) }];
+    let mut charts = vec![Chart { blame: Some(Metric::Cpu), ..one("Utilization", "cpu".into()) }];
     if c.temp.is_some() {
-        charts.push(Chart { scale: Scale::Celsius, ..one("Temperature", "cpu/temp".into(), p.cpu) });
+        charts.push(Chart { scale: Scale::Celsius, ..one("Temperature", "cpu/temp".into()) });
     }
     let mut facts = vec![
         ("Utilization", f::pct(c.usage)),
@@ -134,7 +136,6 @@ fn cpu(s: &Snapshot, p: &Palette) -> Panel {
             Some(m) => format!("{:.0}%  {}", c.usage, f::ghz(m)),
             None => whole(c.usage),
         },
-        color: p.cpu,
         spark: "cpu".into(),
         spark_max: Some(100.0),
         charts,
@@ -142,11 +143,11 @@ fn cpu(s: &Snapshot, p: &Palette) -> Panel {
     }
 }
 
-fn memory(s: &Snapshot, p: &Palette) -> Panel {
+fn memory(s: &Snapshot) -> Panel {
     let m = &s.mem;
-    let mut charts = vec![Chart { blame: Some(Metric::Mem), ..one("In use", "mem".into(), p.mem) }];
+    let mut charts = vec![Chart { blame: Some(Metric::Mem), ..one("In use", "mem".into()) }];
     if m.swap_total > 0 {
-        charts.push(one("Swap", "swap".into(), p.mem));
+        charts.push(one("Swap", "swap".into()));
     }
     let kind = [m.kind.clone(), m.form.clone()].into_iter().flatten().collect::<Vec<_>>().join(" ");
     Panel {
@@ -154,7 +155,6 @@ fn memory(s: &Snapshot, p: &Palette) -> Panel {
         title: "Memory".into(),
         subtitle: format!("{} {kind}", f::bytes(m.total)),
         value: format!("{} / {}  {:.0}%", f::bytes(m.used), f::bytes(m.total), m.percent()),
-        color: p.mem,
         spark: "mem".into(),
         spark_max: Some(100.0),
         charts,
@@ -171,14 +171,14 @@ fn memory(s: &Snapshot, p: &Palette) -> Panel {
     }
 }
 
-fn pair(title: &'static str, a: (String, &'static str), b: (String, &'static str), color: Color32, p: &Palette, scale: Scale) -> Chart {
-    let make = |(key, label), color, dashed| Series { key, label, color, dashed };
-    Chart { title, series: vec![make(a, color, false), make(b, p.muted, true)], scale, blame: None }
+fn pair(title: &'static str, a: (String, &'static str), b: (String, &'static str), scale: Scale) -> Chart {
+    let make = |(key, label), dashed| Series { key, label, dashed };
+    Chart { title, series: vec![make(a, false), make(b, true)], scale, blame: None }
 }
 
-fn disk(d: &Disk, p: &Palette) -> Panel {
+fn disk(d: &Disk) -> Panel {
     let key = |k: &str| format!("disk/{}/{k}", d.id);
-    let throughput = pair("Throughput", (key("read"), "Read"), (key("write"), "Write"), p.disk, p, Scale::Bytes);
+    let throughput = pair("Throughput", (key("read"), "Read"), (key("write"), "Write"), Scale::Bytes);
     let mut facts = vec![
         ("Active time", whole(d.active)),
         ("Read", f::rate(d.read)),
@@ -194,25 +194,23 @@ fn disk(d: &Disk, p: &Palette) -> Panel {
         title: format!("Disk {}", d.id),
         subtitle: d.model.clone(),
         value: format!("{:.0}%  {}", d.active, f::opt(d.kind, Into::into)),
-        color: p.disk,
         spark: key("active"),
         spark_max: Some(100.0),
-        charts: vec![one("Active time", key("active"), p.disk), Chart { blame: Some(Metric::Disk), ..throughput }],
+        charts: vec![one("Active time", key("active")), Chart { blame: Some(Metric::Disk), ..throughput }],
         facts,
     }
 }
 
-fn net(n: &Net, p: &Palette) -> Panel {
+fn net(n: &Net) -> Panel {
     let key = |k: &str| format!("net/{}/{k}", n.id);
     Panel {
         id: format!("net/{}", n.id),
         title: n.kind.into(),
         subtitle: n.name.clone(),
         value: if n.up { format!("\u{2193} {}  \u{2191} {}", f::bits(n.rx), f::bits(n.tx)) } else { "Not connected".into() },
-        color: p.net,
         spark: key("rx"),
         spark_max: None,
-        charts: vec![pair("Throughput", (key("rx"), "Receive"), (key("tx"), "Send"), p.net, p, Scale::Bits)],
+        charts: vec![pair("Throughput", (key("rx"), "Receive"), (key("tx"), "Send"), Scale::Bits)],
         facts: vec![
             ("Receive", f::bits(n.rx)),
             ("Send", f::bits(n.tx)),
@@ -227,20 +225,20 @@ fn net(n: &Net, p: &Palette) -> Panel {
     }
 }
 
-fn gpu(g: &Gpu, p: &Palette) -> Panel {
+fn gpu(g: &Gpu) -> Panel {
     let key = |k: &str| format!("gpu/{}/{k}", g.id);
     let mut charts = Vec::new();
     if g.util.is_some() || g.asleep {
-        charts.push(one("Utilization", key("util"), p.gpu));
+        charts.push(one("Utilization", key("util")));
     }
     if g.vram_total.is_some() {
-        charts.push(one("Video memory", key("vram"), p.gpu));
+        charts.push(one("Video memory", key("vram")));
     }
     if g.temp.is_some() {
-        charts.push(Chart { scale: Scale::Celsius, ..one("Temperature", key("temp"), p.gpu) });
+        charts.push(Chart { scale: Scale::Celsius, ..one("Temperature", key("temp")) });
     }
     if g.power_w.is_some() {
-        charts.push(Chart { scale: Scale::Watts, ..one("Power", key("power"), p.gpu) });
+        charts.push(Chart { scale: Scale::Watts, ..one("Power", key("power")) });
     }
     let of = |a: String, b: Option<String>| b.map_or(a.clone(), |b| format!("{a} / {b}"));
     Panel {
@@ -252,7 +250,6 @@ fn gpu(g: &Gpu, p: &Palette) -> Panel {
             (_, Some(u)) => format!("{u:.0}%  {}", g.temp.map(celsius).unwrap_or_default()),
             _ => f::opt(g.core_mhz, |v| format!("{v} MHz")),
         },
-        color: p.gpu,
         spark: key("util"),
         spark_max: Some(100.0),
         charts,
@@ -299,23 +296,31 @@ fn axis_top(c: &Chart, data: &[Vec<Point>]) -> f32 {
 
 pub fn show(ui: &mut Ui, p: &Palette, st: &mut State) {
     let snap = st.snap.clone();
-    let list = panels(&snap, p);
+    let list = panels(&snap);
     let at = list.iter().position(|x| x.id == st.perf.panel).unwrap_or(0);
-    let frame = egui::Frame::new().inner_margin(egui::Margin { left: 0, right: 12, top: 0, bottom: 0 });
-    egui::Panel::left("devices").default_size(250.0).min_size(190.0).max_size(360.0).show_separator_line(false).frame(frame).show(ui, |ui| {
+    // The devices stand on the colour of the window's frame, like a sidebar.
+    let frame = egui::Frame::new().fill(p.bg.lerp_to_gamma(p.panel, 0.5));
+    let r = egui::Panel::left("devices").default_size(264.0).min_size(200.0).max_size(360.0).show_separator_line(false).frame(frame).show(ui, |ui| {
         egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
+            ui.spacing_mut().item_spacing.y = 2.0;
+            ui.add_space(INSET - 2.0);
             for (i, x) in list.iter().enumerate() {
                 if device(ui, p, st, x, i == at, snap.time) {
                     st.perf = Perf { panel: x.id.clone(), zoomed: false };
                 }
             }
+            ui.add_space(INSET - 2.0);
         });
     });
-    egui::CentralPanel::default().frame(egui::Frame::new()).show(ui, |ui| {
+    let side = r.response.rect;
+    ui.painter().vline(side.right() - 0.5, side.y_range(), Stroke::new(1.0, p.border));
+    let frame = egui::Frame::new().inner_margin(egui::Margin { left: EDGE as i8, right: 0, top: 16, bottom: 0 });
+    egui::CentralPanel::default().frame(frame).show(ui, |ui| {
         let panel = &list[at];
-        head(ui, p, st, panel, snap.time);
-        egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
-            let main = (ui.available_height() - 330.0).clamp(200.0, 420.0);
+        widgets::beside_bar(ui, |ui| head(ui, p, st, panel, snap.time));
+        let area = egui::ScrollArea::vertical().auto_shrink(false);
+        area.show(ui, |ui| widgets::beside_bar(ui, |ui| {
+            let main = (ui.available_height() - 220.0).clamp(200.0, 560.0);
             if panel.id == "cpu" && st.cfg.per_core {
                 cores(ui, p, st, &snap);
             } else if let Some(c) = panel.charts.first() {
@@ -336,55 +341,55 @@ pub fn show(ui: &mut Ui, p: &Palette, st: &mut State) {
                     }
                 });
             }
-            ui.add_space(6.0);
-            widgets::card(p).show(ui, |ui| {
-                ui.set_width(ui.available_width());
-                widgets::facts(ui, p, &panel.facts);
-            });
-        });
+            ui.add_space(INSET);
+            widgets::facts(ui, p, &panel.facts);
+            ui.add_space(EDGE);
+        }));
     });
 }
 
 fn device(ui: &mut Ui, p: &Palette, st: &State, x: &Panel, on: bool, now: f64) -> bool {
-    let (rect, r) = ui.allocate_exact_size(vec2(ui.available_width(), 62.0), Sense::click());
+    let (rect, r) = ui.allocate_exact_size(vec2(ui.available_width(), 68.0), Sense::click());
     r.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, on, format!("{} {}", x.title, x.subtitle)));
     if !ui.is_rect_visible(rect) {
         return r.clicked();
     }
+    let back = rect.shrink2(vec2(INSET, 0.0));
     if on || r.hovered() {
-        ui.painter().rect_filled(rect, 10.0, if on { p.raised } else { p.panel });
+        ui.painter().rect_filled(back, ROUND + 1.0, if on { p.selected() } else { p.raised.gamma_multiply(0.75) });
     }
-    let graph = egui::Rect::from_min_size(rect.min + vec2(10.0, 12.0), vec2(64.0, 38.0));
-    ui.painter().rect_filled(graph, 5.0, if on { p.panel } else { p.raised });
+    let graph = egui::Rect::from_min_size(back.min + vec2(PAD, 14.0), vec2(64.0, 40.0));
+    ui.painter().hline(graph.x_range(), graph.bottom(), Stroke::new(1.0, p.hover));
     let pts = st.engine.shared.history.read().map(|h| h.window(&x.spark, Window::S60, now)).unwrap_or_default();
     let peak = pts.iter().map(|q| q.max).filter(|v| !v.is_nan()).fold(12_500.0, f32::max);
-    widgets::sparkline(ui, graph, &pts, x.spark_max.unwrap_or(peak * 1.1), x.color);
-    let text = egui::Rect::from_min_max(pos2(graph.right() + 10.0, rect.top() + 7.0), rect.max - vec2(8.0, 7.0));
-    widgets::font_in(ui, text, Align2::LEFT_TOP, &x.title, strong(13.5), p.text);
-    widgets::text_in(ui, text, Align2::LEFT_CENTER, &x.subtitle, 11.5, p.muted);
-    widgets::text_in(ui, text, Align2::LEFT_BOTTOM, &x.value, 12.0, p.text);
+    widgets::sparkline(ui, p, graph, &pts, x.spark_max.unwrap_or(peak * 1.1), x.spark_max.is_some());
+    let text = egui::Rect::from_min_max(pos2(graph.right() + PAD, back.top() + 8.0), back.max - vec2(INSET, 8.0));
+    widgets::font_in(ui, text, Align2::LEFT_TOP, &x.title, strong(BODY), p.text);
+    widgets::text_in(ui, text, Align2::LEFT_CENTER, &x.subtitle, 12.0, p.muted);
+    widgets::text_in(ui, text, Align2::LEFT_BOTTOM, &x.value, 12.5, p.text);
     r.clicked()
 }
 
 fn head(ui: &mut Ui, p: &Palette, st: &mut State, panel: &Panel, now: f64) {
     ui.horizontal(|ui| {
-        ui.label(RichText::new(&panel.title).font(strong(18.0)).color(p.text));
+        ui.label(RichText::new(&panel.title).heading().color(p.text));
         ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
-            ui.label(RichText::new(&panel.value).font(strong(18.0)).color(p.text));
+            ui.label(RichText::new(&panel.value).heading().color(p.text));
             ui.with_layout(egui::Layout::left_to_right(Align::Center), |ui| {
                 ui.add(egui::Label::new(RichText::new(&panel.subtitle).color(p.muted)).truncate());
             });
         });
     });
     ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing.x = PAD;
         let windows = Window::ALL.map(|w| (w, w.label()));
-        if widgets::segmented(ui, p, &mut st.cfg.window, &windows) {
+        if widgets::choice(ui, p, &mut st.cfg.window, &windows) {
             st.perf.zoomed = false;
         }
         if panel.id == "cpu" {
-            widgets::segmented(ui, p, &mut st.cfg.per_core, &[(false, "Overall"), (true, "Per core")]);
+            widgets::choice(ui, p, &mut st.cfg.per_core, &[(false, "Overall"), (true, "Per core")]);
         }
-        if st.perf.zoomed && ui.button("Reset zoom").clicked() {
+        if st.perf.zoomed && widgets::button(ui, p, "Reset zoom").clicked() {
             st.perf.zoomed = false;
         }
         ui.menu_button("Export", |ui| {
@@ -406,15 +411,15 @@ fn head(ui: &mut Ui, p: &Palette, st: &mut State, panel: &Panel, now: f64) {
             }
         });
     });
-    ui.add_space(4.0);
+    ui.add_space(PAD);
 }
 
 fn cores(ui: &mut Ui, p: &Palette, st: &State, s: &Snapshot) {
     let n = s.cpu.cores.len().max(1);
     let cols = ((ui.available_width() / 150.0) as usize).clamp(1, 8).min(n);
-    let size = vec2((ui.available_width() - 6.0 * (cols - 1) as f32) / cols as f32, 74.0);
+    let size = vec2((ui.available_width() - 4.0 * (cols - 1) as f32) / cols as f32, 74.0);
     let Ok(h) = st.engine.shared.history.read() else { return };
-    ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
+    ui.spacing_mut().item_spacing = vec2(4.0, 4.0);
     for row in (0..s.cpu.cores.len()).collect::<Vec<_>>().chunks(cols) {
         ui.horizontal(|ui| {
             for &i in row {
@@ -422,12 +427,12 @@ fn cores(ui: &mut Ui, p: &Palette, st: &State, s: &Snapshot) {
                 if !ui.is_rect_visible(rect) {
                     continue;
                 }
-                ui.painter().rect_filled(rect, 8.0, p.panel);
+                ui.painter().rect_filled(rect, 6.0, p.raised.gamma_multiply(0.7));
                 let pts = h.window(&format!("cpu/{i}"), st.cfg.window, s.time);
-                widgets::sparkline(ui, rect.shrink2(vec2(1.0, 1.0)).with_min_y(rect.top() + 24.0), &pts, 100.0, p.cpu);
-                let label = rect.shrink2(vec2(8.0, 5.0));
-                widgets::text_in(ui, label, Align2::LEFT_TOP, &format!("CPU {i}"), 11.0, p.muted);
-                widgets::text_in(ui, label, Align2::RIGHT_TOP, &whole(s.cpu.cores[i]), 11.5, p.text);
+                widgets::sparkline(ui, p, rect.with_min_y(rect.top() + 26.0).shrink2(vec2(0.5, 0.0)).with_max_y(rect.bottom() - 1.0), &pts, 100.0, true);
+                let label = rect.shrink2(vec2(8.0, 6.0));
+                widgets::text_in(ui, label, Align2::LEFT_TOP, &format!("CPU {i}"), 12.0, p.muted);
+                widgets::text_in(ui, label, Align2::RIGHT_TOP, &whole(s.cpu.cores[i]), 12.5, p.text);
                 let peak = pts.iter().map(|q| q.max).filter(|v| !v.is_nan()).fold(0.0, f32::max);
                 r.on_hover_text(format!("Now {}, peak {}", f::pct(s.cpu.cores[i]), f::pct(peak)));
             }
@@ -439,24 +444,26 @@ fn cores(ui: &mut Ui, p: &Palette, st: &State, s: &Snapshot) {
 fn composition(ui: &mut Ui, p: &Palette, m: &Mem) {
     let cached = m.cached.min(m.available);
     let parts = [
-        ("In use", m.used, p.mem),
-        ("Cache, freed on demand", cached, p.mem.gamma_multiply(0.45)),
-        ("Free", m.available - cached, p.hover),
+        ("In use", m.used, p.burn(m.percent() / 100.0)),
+        ("Cache, freed on demand", cached, p.muted.gamma_multiply(0.55)),
+        ("Free", m.available - cached, p.raised),
     ];
-    widgets::card(p).show(ui, |ui| {
-        let (bar, _) = ui.allocate_exact_size(vec2(ui.available_width(), 16.0), Sense::hover());
+    ui.scope(|ui| {
+        ui.spacing_mut().item_spacing.x = 6.0;
+        let (bar, _) = ui.allocate_exact_size(vec2(ui.available_width(), 12.0), Sense::hover());
         let mut x = bar.left();
-        for (name, v, color) in parts {
+        for (i, (name, v, color)) in parts.into_iter().enumerate() {
             let w = bar.width() * (v as f64 / m.total.max(1) as f64) as f32;
             let r = egui::Rect::from_min_size(pos2(x, bar.top()), vec2((w - 2.0).max(0.0), bar.height()));
-            ui.painter().rect_filled(r, 3.0, color);
+            let (first, last) = (if i == 0 { 4 } else { 1 }, if i == 2 { 4 } else { 1 });
+            ui.painter().rect_filled(r, egui::CornerRadius { nw: first, sw: first, ne: last, se: last }, color);
             ui.interact(r, ui.scope_id().with(name), Sense::hover()).on_hover_text(format!("{name}: {}", f::bytes(v)));
             x += w;
         }
         ui.horizontal_wrapped(|ui| {
             for (name, v, color) in parts {
-                let (dot, _) = ui.allocate_exact_size(vec2(9.0, 9.0), Sense::hover());
-                ui.painter().rect_filled(dot, 2.0, color);
+                let (dot, _) = ui.allocate_exact_size(vec2(8.0, 8.0), Sense::hover());
+                ui.painter().circle_filled(dot.center(), 4.0, color);
                 ui.label(RichText::new(format!("{name}  {}", f::bytes(v))).small().color(p.muted));
                 ui.add_space(8.0);
             }
@@ -487,11 +494,10 @@ fn chart(ui: &mut Ui, p: &Palette, st: &mut State, c: &Chart, now: f64, height: 
     let end = (now / w.resolution()).floor() * w.resolution();
     let begin = end - w.seconds() + w.resolution();
     ui.push_id((c.title, &c.series[0].key), |ui| {
-        widgets::card(p).inner_margin(10).show(ui, |ui| {
-            ui.set_width(ui.available_width());
+        ui.vertical(|ui| {
             if titled || c.series.len() > 1 {
                 ui.horizontal(|ui| {
-                    ui.label(RichText::new(c.title).font(strong(13.0)).color(p.text));
+                    ui.label(RichText::new(c.title).font(strong(BODY)).color(p.text));
                     if c.series.len() > 1 {
                         ui.add_space(8.0);
                         for s in &c.series {
@@ -503,7 +509,7 @@ fn chart(ui: &mut Ui, p: &Palette, st: &mut State, c: &Chart, now: f64, height: 
             let most = f64::from(ui.available_width() - 60.0) / 95.0;
             let (scale, zoomed) = (c.scale, st.perf.zoomed);
             ui.visuals_mut().override_text_color = Some(p.muted);
-            ui.style_mut().override_font_id = Some(egui::FontId::proportional(11.5));
+            ui.style_mut().override_font_id = Some(egui::FontId::proportional(12.0));
             let plot = Plot::new("plot")
                 .height(height)
                 .show_background(false)
@@ -533,7 +539,7 @@ fn chart(ui: &mut Ui, p: &Palette, st: &mut State, c: &Chart, now: f64, height: 
                     if m.step_size < 60.0 { t } else { t[..5].to_owned() }
                 })
                 .y_axis_formatter(move |m, _| scale.show(m.value as f32))
-                .y_axis_min_width(58.0);
+                .y_axis_min_width(48.0);
             let r = plot.show(ui, |plot| {
                 if !zoomed {
                     plot.set_plot_bounds_x(begin..=end);
@@ -548,7 +554,7 @@ fn chart(ui: &mut Ui, p: &Palette, st: &mut State, c: &Chart, now: f64, height: 
                     }
                 }
                 for (i, (s, pts)) in c.series.iter().zip(&data).enumerate() {
-                    draw(plot, p, s, pts, top, i, w.resolution() > 1.0);
+                    draw(plot, p, s, pts, c.scale.has_limit(), i, w.resolution() > 1.0);
                 }
                 if let Some(at) = plot.pointer_coordinate().filter(|_| plot.response().hovered()) {
                     let t = nearest(&data[0], at.x).map_or(at.x, |i| data[0][i].t);
@@ -584,7 +590,7 @@ fn nearest(pts: &[Point], x: f64) -> Option<usize> {
 fn legend(ui: &mut Ui, p: &Palette, s: &Series) {
     let (r, _) = ui.allocate_exact_size(vec2(18.0, 10.0), Sense::hover());
     let ends = [r.left_center(), r.right_center()];
-    let stroke = Stroke::new(2.0, s.color);
+    let stroke = Stroke::new(2.0, if s.dashed { p.muted } else { p.text });
     if s.dashed {
         ui.painter().extend(egui::Shape::dashed_line(&ends, stroke, 4.0, 3.0));
     } else {
@@ -594,19 +600,20 @@ fn legend(ui: &mut Ui, p: &Palette, s: &Series) {
 }
 
 /// Draws each unbroken stretch on its own, so gaps in the recording stay gaps.
-fn draw<'a>(plot: &mut egui_plot::PlotUi<'a>, p: &Palette, s: &Series, pts: &[Point], top: f32, n: usize, band: bool) {
-    let color = s.color;
+fn draw<'a>(plot: &mut egui_plot::PlotUi<'a>, p: &Palette, s: &Series, pts: &[Point], load: bool, n: usize, band: bool) {
+    // Percentages and temperatures take the colour of their height. Rates have no full load, so they stay grey.
+    let p = *p;
+    let tone = move |y: f64| if load { p.burn(y as f32 / 100.0) } else { p.text };
     for (k, run) in pts.split(|q| q.avg.is_nan()).enumerate().filter(|r| !r.1.is_empty()) {
         let line = |v: fn(&Point) -> f32| run.iter().map(|q| PlotPoint::new(q.t, v(q))).collect::<Vec<_>>();
         if !s.dashed {
-            // The plot ignores the callback's alpha, so the fade is mixed with the background.
-            let panel = p.panel;
-            let fade = move |q: PlotPoint| panel.lerp_to_gamma(color, (0.06 + 0.42 * q.y as f32 / top.max(1e-6)).clamp(0.0, 0.5));
+            // The plot ignores the callback's alpha, so the tint is mixed with the background.
+            let tint = move |q: PlotPoint| p.panel.lerp_to_gamma(tone(q.y), if load { 0.17 } else { 0.10 });
             let area = Line::new(format!("area {n} {k}"), PlotPoints::Owned(line(|q| q.avg)))
                 .stroke(Stroke::new(0.0, Color32::TRANSPARENT))
                 .fill(0.0)
-                .fill_alpha(0.8)
-                .gradient_color(Arc::new(fade), true)
+                .fill_alpha(1.0)
+                .gradient_color(Arc::new(tint), true)
                 .allow_hover(false);
             plot.line(area);
             if band && run.len() > 1 {
@@ -614,12 +621,13 @@ fn draw<'a>(plot: &mut egui_plot::PlotUi<'a>, p: &Palette, s: &Series, pts: &[Po
                 let col = |v: fn(&Point) -> f32| run.iter().map(|q| f64::from(v(q))).collect::<Vec<_>>();
                 let xs: Vec<f64> = run.iter().map(|q| q.t).collect();
                 let range = FilledArea::new(format!("range {n} {k}"), &xs, &col(|q| q.min), &col(|q| q.max));
-                plot.add(range.fill_color(color.gamma_multiply(0.22)).allow_hover(false));
+                plot.add(range.fill_color(p.muted.gamma_multiply(0.30)).allow_hover(false));
             }
         }
         let style = if s.dashed { LineStyle::Dashed { length: 6.0 } } else { LineStyle::Solid };
         let line = Line::new(format!("line {n} {k}"), PlotPoints::Owned(line(|q| q.avg)));
-        plot.line(line.color(color).width(1.8).style(style).allow_hover(false));
+        let line = line.color(if s.dashed { p.muted } else { p.text }).width(1.8).style(style).allow_hover(false);
+        plot.line(if load { line.gradient_color(Arc::new(move |q: PlotPoint| tone(q.y)), false) } else { line });
     }
 }
 

@@ -217,6 +217,7 @@ pub struct App<'a> {
 
 impl<'a> App<'a> {
     pub fn new(cc: &eframe::CreationContext<'_>, st: &'a mut State) -> Self {
+        platform::fit(cc);
         cc.egui_ctx.set_fonts(theme::fonts(platform::system_fonts));
         st.thumbs.new_window();
         // Plain +/- zoom would bypass the saved setting.

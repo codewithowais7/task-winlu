@@ -4,6 +4,7 @@ mod collect;
 mod control;
 mod end;
 mod first;
+mod fit;
 mod gpu;
 mod icon;
 mod pdh;
@@ -12,6 +13,7 @@ mod sockets;
 
 pub use end::watch_end;
 pub use first::first_copy;
+pub use fit::fit;
 pub use icon::{icon, icon_key};
 
 use super::{Collector, Control, GpuProbe, Wishes};

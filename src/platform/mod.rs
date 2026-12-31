@@ -41,6 +41,14 @@ pub fn title_bar(ctx: &egui::Context, window: &eframe::Frame, dark: bool, [back,
     }
 }
 
+/// Puts a new window where all of it can be seen. Desktops other than Windows do that themselves.
+pub fn fit(window: &eframe::CreationContext<'_>) {
+    #[cfg(target_os = "windows")]
+    os::fit(window);
+    #[cfg(not(target_os = "windows"))]
+    let _ = window;
+}
+
 static LAST: Mutex<Option<Box<dyn FnOnce() + Send>>> = Mutex::new(None);
 
 /// Keeps `last` for the end of the program: for `finish`, or for when the user signs out, shuts

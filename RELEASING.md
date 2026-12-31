@@ -19,7 +19,7 @@ If something is wrong with the draft, delete it and its tag (`git push --delete 
 
 On both systems:
 
-- [ ] The window opens, and the numbers change every second.
+- [ ] The window opens, all of it can be seen, down to the bar at the bottom, and the numbers change every second.
 - [ ] **Processes:** sort by memory, search, open the properties of a program, and end one that you started yourself.
 - [ ] Ask to end a process that is not yours. The system wants an administrator to agree. Choose **Cancel**.
 - [ ] Scroll a long list with the wheel and with a touchpad, also past its end.

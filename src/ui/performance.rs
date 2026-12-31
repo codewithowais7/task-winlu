@@ -4,7 +4,7 @@ use super::export::{self, Named};
 use super::format as f;
 use super::theme::{BODY, EDGE, INSET, PAD, Palette, ROUND, strong};
 use super::{State, widgets};
-use crate::telemetry::history::{CULPRIT_RES, Culprits, Metric, Point, Window};
+use crate::telemetry::history::{CULPRIT_RES, Metric, Point, Window};
 use crate::telemetry::model::*;
 use eframe::egui::{self, Align, Align2, Color32, RichText, Sense, Stroke, Ui, pos2, vec2};
 use egui_plot::{FilledArea, GridInput, GridMark, Line, LineStyle, Plot, PlotPoint, PlotPoints, VLine};
@@ -648,27 +648,32 @@ fn tooltip(ui: &mut Ui, p: &Palette, st: &State, c: &Chart, data: &[Vec<Point>],
         ui.label(RichText::new(text).color(p.text));
     }
     let Some(metric) = c.blame else { return };
-    let top = st.engine.shared.history.read().map(|h| blame(&h.culprits, metric, t, w)).unwrap_or_default();
-    if top.is_empty() {
-        return;
-    }
-    ui.separator();
-    ui.label(RichText::new("Busiest programs").small().color(p.muted));
-    for (name, v) in top {
-        let v = match metric {
-            Metric::Cpu => f::pct(v),
-            Metric::Mem => f::bytes(v as u64),
-            Metric::Disk => f::rate(v),
-        };
-        ui.horizontal(|ui| {
-            ui.label(RichText::new(&*name).color(p.text));
-            ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| ui.label(RichText::new(v).color(p.muted)));
-        });
+    let top = st.engine.shared.history.read().map(|h| h.culprits.during(metric, t, w.resolution())).unwrap_or_default();
+    if !top.is_empty() {
+        busiest(ui, p, metric, &top, w.resolution().max(CULPRIT_RES));
     }
 }
 
-fn blame(c: &Culprits, m: Metric, t: f64, w: Window) -> Vec<(Str, f32)> {
-    c.during(m, t, w.resolution().max(CULPRIT_RES.min(w.resolution())))
+/// The busiest programs in the `span` seconds around the mouse. It hides as little of the chart as it can.
+fn busiest(ui: &mut Ui, p: &Palette, metric: Metric, top: &[(Str, f32)], span: f64) {
+    ui.set_max_width(ui.min_rect().width().max(240.0));
+    ui.separator();
+    ui.label(RichText::new(format!("Busiest programs in these {span} seconds")).small().color(p.muted));
+    for (name, v) in top {
+        let v = match metric {
+            Metric::Cpu => f::pct(*v),
+            Metric::Mem => f::bytes(*v as u64),
+            Metric::Disk => f::rate(*v),
+        };
+        ui.horizontal(|ui| {
+            ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
+                ui.label(RichText::new(v).color(p.muted));
+                ui.with_layout(egui::Layout::left_to_right(Align::Center), |ui| {
+                    ui.add(egui::Label::new(RichText::new(&**name).color(p.text)).truncate());
+                });
+            });
+        });
+    }
 }
 
 #[cfg(test)]
@@ -693,6 +698,30 @@ mod tests {
         for m in marks {
             assert!(f::clock(m.value).ends_with(":00:00"), "{}", f::clock(m.value));
         }
+    }
+
+    #[test]
+    fn the_busiest_programs_take_little_room() {
+        let p = Palette::pick(&crate::config::Config::default(), true);
+        let long = "a program with a name that is much too long for a small note next to the mouse";
+        let top = [(Str::from("Terminal"), 25.0), (Str::from(long), 3.0)];
+        let area = egui::Rect::from_min_size(egui::Pos2::ZERO, vec2(800.0, 600.0));
+        let mut note = egui::Rect::NOTHING;
+        let out = egui::Context::default().run_ui(egui::RawInput { screen_rect: Some(area), ..Default::default() }, |ui| {
+            ui.set_max_width(500.0);
+            note = ui.scope(|ui| busiest(ui, &p, Metric::Cpu, &top, 10.0)).response.rect;
+        });
+        let text = |s: &egui::epaint::ClippedShape| match &s.shape {
+            egui::Shape::Text(t) => Some((t.galley.text().to_owned(), t.visual_bounding_rect())),
+            _ => None,
+        };
+        let texts: Vec<_> = out.shapes.iter().filter_map(text).collect();
+        out.drop_without_applying_deltas();
+        let place = |t: &str| texts.iter().find(|x| x.0 == t).unwrap_or_else(|| panic!("no {t:?} in {texts:?}")).1;
+        assert!(note.width() < 300.0, "{} wide", note.width());
+        assert!(place(long).right() < place("3.0%").left(), "the name runs into its number");
+        assert!(note.contains_rect(place("25.0%")) && note.contains_rect(place("3.0%")), "{note} {texts:?}");
+        assert!(texts.iter().any(|t| t.0.contains("10 seconds")), "says which time it is about: {texts:?}");
     }
 
     #[test]

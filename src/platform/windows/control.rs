@@ -51,10 +51,15 @@ impl Control for WindowsControl {
             Action::SetPriority(p, class) => {
                 let h = open(p, PROCESS_SET_INFORMATION)?;
                 // SAFETY: as above.
+                let before = unsafe { GetPriorityClass(h.0) };
+                // SAFETY: as above.
                 ok(unsafe { SetPriorityClass(h.0, *class as u32) })?;
-                // Without the privilege Windows silently picks High instead of Realtime.
+                // Without the privilege Windows silently picks High instead of Realtime. Put the
+                // old class back, or it would stay High when the user declines the UAC prompt.
                 // SAFETY: as above.
                 if unsafe { GetPriorityClass(h.0) } != *class as u32 {
+                    // SAFETY: as above.
+                    unsafe { SetPriorityClass(h.0, before) };
                     return Err(ActionError::NeedsAdmin);
                 }
             }
@@ -217,19 +222,34 @@ fn nt(status: NTSTATUS) -> Result<(), ActionError> {
 /// PID reserved, so nothing can take its place afterwards.
 fn open(p: &ProcRef, access: u32) -> Result<Handle, ActionError> {
     let mut t = [FILETIME::default(); 4];
-    // SAFETY: the handle is owned; the outputs are live locals.
+    let mut code = 0;
+    // SAFETY: the handles are owned; the outputs are live locals.
     unsafe {
-        let h = Handle(OpenProcess(access | PROCESS_QUERY_LIMITED_INFORMATION, 0, p.pid));
+        let h = Handle(OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, p.pid));
         if h.0.is_null() {
-            return Err(last_error());
+            return Err(match GetLastError() {
+                // Windows' answer for a process ID that is not in use.
+                ERROR_INVALID_PARAMETER => ActionError::Gone,
+                code => error(code),
+            });
         }
         let [created, exited, kernel, user] = &mut t;
         ok(GetProcessTimes(h.0, created, exited, kernel, user))?;
+        ok(GetExitCodeProcess(h.0, &raw mut code))?;
         let start = u64::from(t[0].dwHighDateTime) << 32 | u64::from(t[0].dwLowDateTime);
-        if start != p.start || WaitForSingleObject(h.0, 0) == WAIT_OBJECT_0 && access != 0 {
+        if start != p.start {
             return Err(ActionError::Gone);
         }
-        Ok(h)
+        if access == 0 {
+            return Ok(h);
+        }
+        // An ended process lingers while any program holds a handle to it. Windows then denies
+        // access, which must not be mistaken for missing administrator rights.
+        if code != STILL_ACTIVE as u32 {
+            return Err(ActionError::Gone);
+        }
+        let full = Handle(OpenProcess(access | PROCESS_QUERY_LIMITED_INFORMATION, 0, p.pid));
+        if full.0.is_null() { Err(last_error()) } else { Ok(full) }
     }
 }
 
@@ -262,7 +282,8 @@ fn close_windows(pid: u32) -> u32 {
             let s = &mut *(s as *mut Search);
             let mut owner = 0;
             GetWindowThreadProcessId(w, &raw mut owner);
-            if owner == s.pid && IsWindowVisible(w) != 0 && GetWindow(w, GW_OWNER).is_null() {
+            // The desktop answers a close request with the "Shut Down Windows" dialog.
+            if owner == s.pid && w != GetShellWindow() && IsWindowVisible(w) != 0 && GetWindow(w, GW_OWNER).is_null() {
                 s.found += u32::from(PostMessageW(w, WM_CLOSE, 0, 0) != 0);
             }
         }
@@ -515,6 +536,7 @@ fn set_startup(item: &StartupItem, on: bool) -> Result<(), ActionError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use windows_sys::Win32::System::Registry::RegDeleteKeyValueW;
 
     fn child() -> (std::process::Child, ProcRef) {
         let c = std::process::Command::new("cmd.exe").args(["/c", "pause"]).stdin(std::process::Stdio::piped()).spawn().unwrap();
@@ -543,6 +565,27 @@ mod tests {
     }
 
     #[test]
+    fn a_refused_change_leaves_the_process_alone() {
+        let (mut c, p) = child();
+        let run = |a| WindowsControl.run(&a);
+        run(Action::SetPriority(p.clone(), BELOW_NORMAL_PRIORITY_CLASS as i32)).unwrap();
+        // Only administrators may pick Realtime. Windows would quietly choose High instead.
+        let realtime = run(Action::SetPriority(p.clone(), REALTIME_PRIORITY_CLASS as i32));
+        let facts = WindowsControl.inspect(&p).unwrap().facts;
+        let class = facts.iter().find(|f| f.0 == "Priority class").unwrap().1.clone();
+        // An empty core list is invalid, which does not mean that the process has ended.
+        let no_cores = run(Action::SetAffinity(p.clone(), vec![false]));
+        run(Action::ForceKill(p.clone())).unwrap();
+        c.wait().unwrap();
+        match realtime {
+            Ok(_) => assert_eq!(class, "Realtime"),
+            Err(e) => assert_eq!((e, class.as_str()), (ActionError::NeedsAdmin, "Below normal")),
+        }
+        assert!(matches!(no_cores, Err(ActionError::Other(_))), "{no_cores:?}");
+        assert_eq!(run(Action::ForceKill(p)), Err(ActionError::Gone));
+    }
+
+    #[test]
     fn startup_switch_round_trips() {
         let item = StartupItem {
             id: "TaskdeckTest".into(),
@@ -556,6 +599,10 @@ mod tests {
         assert!(!approved(item.source, &item.id));
         set_startup(&item, true).unwrap();
         assert!(approved(item.source, &item.id));
+        let key = format!("{APPROVED}\\Run");
+        // SAFETY: both strings outlive the call, which removes only the value made above.
+        let left = unsafe { RegDeleteKeyValueW(HKEY_CURRENT_USER, wide(&key).as_ptr(), wide(&item.id).as_ptr()) };
+        assert_eq!(left, ERROR_SUCCESS);
     }
 
     #[test]

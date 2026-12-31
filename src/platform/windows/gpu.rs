@@ -39,15 +39,17 @@ impl GpuProbe for Probe {
         if let Some(q) = &self.query {
             q.collect();
         }
-        let (busy, per_process) = engine_load(&values(self.engines.as_ref()));
-        let mut frame = GpuFrame { gpus: Vec::new(), per_process: self.engines.as_ref().map(|_| per_process) };
+        let rows = values(self.engines.as_ref());
+        let (busy, per_process) = engine_load(&rows);
+        let mut frame = GpuFrame { gpus: Vec::new(), per_process: (!rows.is_empty()).then_some(per_process) };
         let known = adapters();
         let mut nvml = self.nvidia.poll(false).map(|f| f.gpus).unwrap_or_default();
         for (instance, used) in values(self.dedicated.as_ref()) {
             let Some(luid) = parse_luid(&instance) else { continue };
             // 0x1414 is Microsoft's software renderer.
             let Some(a) = known.get(&luid).filter(|a| a.vendor != 0x1414) else { continue };
-            let util = Some(busy.get(&luid).copied().unwrap_or(0.0));
+            // An adapter without busy engines has no rows, but no rows at all means no answer.
+            let util = (!rows.is_empty()).then(|| busy.get(&luid).copied().unwrap_or(0.0));
             let sensors = (a.vendor == 0x10DE)
                 .then(|| nvml.iter().position(|g| a.name.contains(&g.name) || g.name.contains(&a.name)))
                 .flatten()

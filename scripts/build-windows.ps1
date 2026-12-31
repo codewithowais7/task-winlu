@@ -8,7 +8,7 @@ function Step { param([string[]]$Arguments)
 }
 
 if (-not (Get-Command cargo -ErrorAction SilentlyContinue)) {
-    throw "Rust is missing. See 'Build on Windows' in README.md."
+    throw "Rust is missing. See 'Setup on Windows' in README.md."
 }
 $target = 'x86_64-pc-windows-msvc'
 Step @('clippy', '--all-targets', '--target', $target, '--', '-D', 'warnings')

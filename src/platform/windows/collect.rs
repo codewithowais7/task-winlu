@@ -14,11 +14,12 @@ use windows_sys::Wdk::System::Threading::NtQueryInformationProcess;
 use windows_sys::Win32::Foundation::*;
 use windows_sys::Win32::Graphics::Dwm::{DWMWA_CLOAKED, DwmGetWindowAttribute};
 use windows_sys::Win32::NetworkManagement::IpHelper::*;
-use windows_sys::Win32::NetworkManagement::Ndis::IfOperStatusUp;
+use windows_sys::Win32::NetworkManagement::Ndis::*;
 use windows_sys::Win32::Networking::WinSock::*;
 use windows_sys::Win32::Security::*;
 use windows_sys::Win32::Storage::FileSystem::*;
 use windows_sys::Win32::System::IO::DeviceIoControl;
+use windows_sys::Win32::System::Power::{CallNtPowerInformation, ProcessorInformation};
 use windows_sys::Win32::System::ProcessStatus::*;
 use windows_sys::Win32::System::Registry::HKEY_LOCAL_MACHINE;
 use windows_sys::Win32::System::RemoteDesktop::*;
@@ -114,8 +115,9 @@ pub struct Windows {
     os: String,
     query: Option<Query>,
     performance: Option<Counter>,
-    temperature: Option<Counter>,
     paging: Option<Counter>,
+    /// Memory that holds cached data and can be handed out at once.
+    standby: [Option<Counter>; 3],
     disk: [Option<Counter>; 5],
     buf: Vec<u64>,
 }
@@ -139,8 +141,12 @@ impl Windows {
             host: std::env::var("COMPUTERNAME").unwrap_or_default(),
             os: os_name(),
             performance: add(r"\Processor Information(_Total)\% Processor Performance"),
-            temperature: add(r"\Thermal Zone Information(*)\Temperature"),
             paging: add(r"\Paging File(_Total)\% Usage"),
+            standby: [
+                add(r"\Memory\Standby Cache Core Bytes"),
+                add(r"\Memory\Standby Cache Normal Priority Bytes"),
+                add(r"\Memory\Standby Cache Reserve Bytes"),
+            ],
             disk: [
                 add(r"\PhysicalDisk(*)\% Idle Time"),
                 add(r"\PhysicalDisk(*)\Disk Read Bytes/sec"),
@@ -188,11 +194,8 @@ impl Windows {
             .zip(c.base_mhz)
             .filter(|(p, _)| *p > 0.0)
             .map(|(p, base)| base * p as f32 / 100.0);
-        c.temp = values(self.temperature.as_ref())
-            .into_iter()
-            .map(|(_, kelvin)| kelvin as f32 - 273.15)
-            .filter(|t| (1.0..130.0).contains(t))
-            .reduce(f32::max);
+        // `c.temp` stays empty. Windows only reports ACPI thermal zones, which are not the
+        // processor and on many computers never change.
         // SAFETY: no preconditions.
         c.uptime = unsafe { GetTickCount64() } as f64 / 1000.0;
         c
@@ -212,12 +215,15 @@ impl Windows {
         let limit = p.CommitLimit as u64 * page;
         let swap_total = limit.saturating_sub(s.ullTotalPhys);
         let paged = self.paging.as_ref().and_then(Counter::value).unwrap_or(0.0);
+        // `SystemCache` of GetPerformanceInfo can be off by a gigabyte. It is only the fallback.
+        let standby: Option<f64> = self.standby.iter().map(|c| c.as_ref()?.value()).sum();
+        let cached = standby.map_or(p.SystemCache as u64 * page, |v| v as u64).min(s.ullAvailPhys);
         Mem {
             total: s.ullTotalPhys,
             available: s.ullAvailPhys,
             used: s.ullTotalPhys.saturating_sub(s.ullAvailPhys),
-            free: s.ullAvailPhys,
-            cached: p.SystemCache as u64 * page,
+            free: s.ullAvailPhys - cached,
+            cached,
             swap_total,
             swap_used: (swap_total as f64 * paged / 100.0) as u64,
             committed: p.CommitTotal as u64 * page,
@@ -266,15 +272,7 @@ impl Windows {
                 let flags = r.InterfaceAndOperStatusFlags._bitfield;
                 let (hardware, filter) = (flags & 1 != 0, flags & 2 != 0);
                 let up = r.OperStatus == IfOperStatusUp;
-                let kind = match r.Type {
-                    IF_TYPE_IEEE80211 if hardware => "Wi-Fi",
-                    IF_TYPE_ETHERNET_CSMACD if hardware => "Ethernet",
-                    IF_TYPE_PPP | IF_TYPE_PROP_VIRTUAL if up => "VPN",
-                    _ => continue,
-                };
-                if filter {
-                    continue;
-                }
+                let Some(kind) = adapter_kind(r.Type, hardware, filter, r.OperStatus) else { continue };
                 let id = format!("{:08x}{:04x}", r.InterfaceGuid.data1, r.InterfaceGuid.data2);
                 let now = (r.InOctets, r.OutOctets);
                 let prev = self.net_prev.insert(id.clone(), now).unwrap_or(now);
@@ -360,7 +358,7 @@ impl Windows {
                     started: (p.created - EPOCH) as f64 / 1e7,
                     name: k.name.clone(),
                     app: None,
-                    kind: if p.session == 0 { ProcKind::System } else { ProcKind::Background },
+                    kind: base_kind(p.session, &k.name),
                     exe: k.exe.clone(),
                     cmd: k.cmd.clone(),
                     user: k.user.clone(),
@@ -438,6 +436,27 @@ impl Collector for Windows {
     }
 }
 
+/// What to call a network interface, or `None` for one that is not worth showing.
+fn adapter_kind(kind: u32, hardware: bool, filter: bool, status: IF_OPER_STATUS) -> Option<&'static str> {
+    // Windows remembers every USB adapter and phone that was ever plugged in as "not present".
+    if filter || status == IfOperStatusNotPresent {
+        return None;
+    }
+    match kind {
+        IF_TYPE_IEEE80211 if hardware => Some("Wi-Fi"),
+        IF_TYPE_ETHERNET_CSMACD if hardware => Some("Ethernet"),
+        IF_TYPE_PPP | IF_TYPE_PROP_VIRTUAL if status == IfOperStatusUp => Some("VPN"),
+        _ => None,
+    }
+}
+
+/// Session 0 holds the services. Windows also runs a few of its own processes in every
+/// user's session, and ending one of those signs the user out or worse.
+fn base_kind(session: u32, name: &str) -> ProcKind {
+    let own = ["csrss.exe", "winlogon.exe", "dwm.exe", "fontdrvhost.exe", "LogonUI.exe"];
+    if session == 0 || own.iter().any(|n| n.eq_ignore_ascii_case(name)) { ProcKind::System } else { ProcKind::Background }
+}
+
 /// Executable, command line and account, as far as the current rights allow.
 fn describe(pid: u32) -> (String, String, String) {
     // SAFETY: the handle is owned here and every buffer is passed with its own length.
@@ -495,13 +514,26 @@ unsafe fn account(process: HANDLE) -> Option<String> {
     }
 }
 
+/// Whether the user would call this top-level window an open program.
+fn is_app_window(w: HWND) -> bool {
+    // SAFETY: every call accepts any window handle, even a stale one.
+    unsafe {
+        let mut cloaked = 0u32;
+        DwmGetWindowAttribute(w, DWMWA_CLOAKED as u32, (&raw mut cloaked).cast(), 4);
+        // The shell window is the desktop, which has the title "Program Manager".
+        w != GetShellWindow()
+            && IsWindowVisible(w) != 0
+            && cloaked == 0
+            && GetWindow(w, GW_OWNER).is_null()
+            && GetWindowTextLengthW(w) > 0
+    }
+}
+
 fn window_owners() -> HashSet<u32> {
     unsafe extern "system" fn each(w: HWND, out: LPARAM) -> i32 {
         // SAFETY: `out` is the set passed below, and EnumWindows returns before it is dropped.
         unsafe {
-            let mut cloaked = 0u32;
-            DwmGetWindowAttribute(w, DWMWA_CLOAKED as u32, (&raw mut cloaked).cast(), 4);
-            if IsWindowVisible(w) != 0 && cloaked == 0 && GetWindow(w, GW_OWNER).is_null() && GetWindowTextLengthW(w) > 0 {
+            if is_app_window(w) {
                 let mut pid = 0;
                 GetWindowThreadProcessId(w, &raw mut pid);
                 (*(out as *mut HashSet<u32>)).insert(pid);
@@ -688,7 +720,7 @@ fn cpu_fixed() -> Cpu {
     let key = Key::open(HKEY_LOCAL_MACHINE, r"HARDWARE\DESCRIPTION\System\CentralProcessor\0");
     let mut c = Cpu {
         model: key.as_ref().and_then(|k| k.string("ProcessorNameString")).map_or("Processor".into(), |s| s.trim().into()),
-        base_mhz: key.as_ref().and_then(|k| k.number("~MHz")).map(|m| m as f32),
+        base_mhz: nominal_mhz().map(|m| m as f32),
         ..Cpu::default()
     };
     let mut size = 0;
@@ -725,6 +757,18 @@ fn cpu_fixed() -> Cpu {
     c.sockets = some(sockets).map(|v| v as u32);
     [c.l1, c.l2, c.l3] = [some(cache[1]), some(cache[2]), some(cache[3])];
     c
+}
+
+/// The clock that Windows' performance percentage refers to. The registry's `~MHz` is the
+/// speed of the time stamp counter instead, which differs on newer processors.
+fn nominal_mhz() -> Option<u32> {
+    // PROCESSOR_POWER_INFORMATION { number, max MHz, current MHz, limit, idle states }
+    let mut info = vec![[0u32; 6]; 1024];
+    // SAFETY: the buffer is passed with its own length; there is no input.
+    let r = unsafe {
+        CallNtPowerInformation(ProcessorInformation, std::ptr::null(), 0, info.as_mut_ptr().cast(), size_of_val(&*info) as u32)
+    };
+    info.iter().map(|i| i[1]).max().filter(|m| r == 0 && *m > 0)
 }
 
 fn memory_modules() -> Mem {
@@ -780,5 +824,35 @@ mod tests {
         let me = s.procs.iter().find(|p| p.pid == std::process::id()).unwrap();
         assert!(me.cpu > 0.0 && !me.exe.is_empty() && !me.cmd.is_empty() && !me.user.is_empty());
         assert!(s.mem.total > s.mem.used && s.cpu.logical > 0);
+        assert!(s.mem.cached > 0 && s.mem.cached + s.mem.free == s.mem.available);
+        // Windows has no interface for the processor's temperature.
+        assert_eq!(s.cpu.temp, None);
+    }
+
+    #[test]
+    fn unplugged_adapters_are_not_listed() {
+        let kind = |k, hardware, status| adapter_kind(k, hardware, false, status);
+        assert_eq!(kind(IF_TYPE_IEEE80211, true, IfOperStatusUp), Some("Wi-Fi"));
+        assert_eq!(kind(IF_TYPE_ETHERNET_CSMACD, true, IfOperStatusDown), Some("Ethernet"));
+        // A phone that once shared its connection over USB stays in the table for ever.
+        assert_eq!(kind(IF_TYPE_ETHERNET_CSMACD, true, IfOperStatusNotPresent), None);
+        assert_eq!(kind(IF_TYPE_ETHERNET_CSMACD, false, IfOperStatusUp), None);
+        assert_eq!(kind(IF_TYPE_PPP, false, IfOperStatusUp), Some("VPN"));
+        assert_eq!(adapter_kind(IF_TYPE_IEEE80211, true, true, IfOperStatusUp), None);
+    }
+
+    #[test]
+    fn windows_own_session_processes_count_as_system() {
+        assert_eq!(base_kind(0, "svchost.exe"), ProcKind::System);
+        assert_eq!(base_kind(1, "winlogon.exe"), ProcKind::System);
+        assert_eq!(base_kind(1, "CSRSS.EXE"), ProcKind::System);
+        assert_eq!(base_kind(1, "notepad.exe"), ProcKind::Background);
+    }
+
+    #[test]
+    fn the_desktop_is_not_an_app_window() {
+        // SAFETY: no preconditions; null when no shell runs, e.g. on a build server.
+        let shell = unsafe { GetShellWindow() };
+        assert!(shell.is_null() || !is_app_window(shell));
     }
 }

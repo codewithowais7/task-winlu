@@ -157,7 +157,6 @@ fn last_error() -> ActionError {
 fn error(code: u32) -> ActionError {
     match code {
         ERROR_ACCESS_DENIED | ERROR_PRIVILEGE_NOT_HELD | ERROR_ELEVATION_REQUIRED => ActionError::NeedsAdmin,
-        ERROR_INVALID_PARAMETER => ActionError::Gone,
         c => ActionError::Other(message(c)),
     }
 }

@@ -11,7 +11,7 @@ use std::ffi::{CStr, CString};
 use std::io::Read;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
 const SECTOR: u64 = 512;
@@ -541,39 +541,34 @@ fn volumes() -> HashMap<String, Vec<Volume>> {
 }
 
 fn sessions() -> Vec<Session> {
-    #[derive(serde::Deserialize)]
-    struct Row {
-        session: String,
-        user: String,
-        #[serde(default)]
-        class: Option<String>,
-        #[serde(default)]
-        seat: Option<String>,
-        #[serde(default)]
-        tty: Option<String>,
-        #[serde(default)]
-        state: Option<String>,
-        #[serde(default)]
-        idle: Option<bool>,
-    }
-    let Ok(out) = Command::new("loginctl").args(["list-sessions", "--json=short"]).output() else { return Vec::new() };
-    serde_json::from_slice::<Vec<Row>>(&out.stdout)
-        .unwrap_or_default()
-        .into_iter()
-        .filter(|r| r.class.as_deref().is_none_or(|c| c.starts_with("user")))
-        .map(|r| Session {
-            state: match (r.state, r.idle) {
-                (Some(s), _) => capital(&s),
-                (None, Some(true)) => "Idle".into(),
-                _ => "Active".into(),
-            },
-            kind: match (r.seat.filter(|s| !s.is_empty() && s != "-"), r.tty.filter(|s| !s.is_empty() && s != "-")) {
-                (Some(_), _) => "Local".into(),
-                (None, Some(tty)) => format!("Remote ({tty})"),
-                (None, None) => "Service manager".into(),
-            },
-            id: r.session,
-            user: r.user,
+    let ask = |args: &[&str]| {
+        let out = Command::new("loginctl").args(args).stdin(Stdio::null()).output();
+        out.map(|o| String::from_utf8_lossy(&o.stdout).into_owned()).unwrap_or_default()
+    };
+    // Its tables differ from one Ubuntu to the next, and only the newest prints JSON. The first
+    // column and `show-session` are the same everywhere.
+    let table = ask(&["list-sessions", "--no-legend"]);
+    let ids: Vec<&str> = table.lines().filter_map(|l| l.split_ascii_whitespace().next()).collect();
+    // Without an ID it would describe itself.
+    if ids.is_empty() { Vec::new() } else { read_sessions(&ask(&[&["show-session"], &ids[..]].concat())) }
+}
+
+fn read_sessions(text: &str) -> Vec<Session> {
+    text.split("\n\n")
+        .filter_map(|block| {
+            let f: HashMap<&str, &str> = block.lines().filter_map(|l| l.split_once('=')).collect();
+            let get = |k: &str| f.get(k).copied().unwrap_or_default();
+            // The others belong to the login screen and to systemd itself.
+            get("Class").starts_with("user").then(|| Session {
+                user: get("Name").into(),
+                id: get("Id").into(),
+                state: if get("IdleHint") == "yes" { "Idle".into() } else { capital(get("State")) },
+                kind: match (get("Seat"), get("TTY")) {
+                    ("", "") => "Service manager".into(),
+                    ("", tty) => format!("Remote ({tty})"),
+                    _ => "Local".into(),
+                },
+            })
         })
         .collect()
 }
@@ -632,6 +627,21 @@ mod tests {
     fn cpu_line_counts_iowait_as_idle() {
         assert_eq!(parse_cpu_line("cpu0 10 0 5 80 5 0 0 0 3 0"), Some((15, 100)));
         assert_eq!(parse_cpu_line("cpu0 1"), None);
+    }
+
+    #[test]
+    fn only_people_count_as_signed_in() {
+        let block = |id: &str, rest: &str| format!("Id={id}\nUser=1000\nName=ada\nRemote=no\n{rest}\n");
+        let text = [
+            block("2", "Seat=seat0\nTTY=tty2\nClass=user\nState=active\nIdleHint=no"),
+            block("3", "Seat=\nTTY=\nClass=manager\nState=active\nIdleHint=no"),
+            block("c1", "Seat=seat0\nTTY=tty1\nClass=greeter\nState=online\nIdleHint=no"),
+            block("7", "TTY=pts/3\nClass=user\nState=active\nIdleHint=yes"),
+            block("8", "Seat=seat0\nTTY=tty4\nClass=user\nState=online\nIdleHint=no"),
+        ];
+        let all: Vec<_> = read_sessions(&text.join("\n")).into_iter().map(|s| format!("{} {} {}, {}", s.id, s.user, s.state, s.kind)).collect();
+        assert_eq!(all, ["2 ada Active, Local", "7 ada Idle, Remote (pts/3)", "8 ada Online, Local"]);
+        assert!(read_sessions("").is_empty());
     }
 
     #[test]

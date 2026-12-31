@@ -12,7 +12,7 @@ A native task manager for Windows 10/11 and Ubuntu, written in Rust with egui. N
 
 | Page | Status | What you get |
 |---|---|---|
-| Processes | Done | Total CPU, memory, disk, network and GPU use with a 60-second trend above the columns. Real program icons, apps, tree or list view, search, sorting. End task, force kill, end tree, suspend, priority, CPU affinity, file location, properties |
+| Processes | Done | Total CPU, memory, disk, network and GPU use above the columns, with the last minute as a strip. Real program icons, apps, tree or list view, search, sorting. End task, force kill, end tree, suspend, priority, CPU affinity, file location, properties |
 | Performance | Done | CPU (overall and per core), memory, disks, network and GPU, from 60 seconds to 24 hours. Zoom, pan, hover values, CSV/JSON export |
 | Startup apps | Done | Turn programs on or off without deleting their entry, with program icons |
 | Services | Done | Start, stop, restart, enable and disable (systemd or Windows services) |
@@ -26,6 +26,7 @@ See the [roadmap](#roadmap) for what is planned.
 
 ## Better than the built-in tools
 
+- **Colour only means load.** The window is grey. A part of the computer turns pale yellow, amber and then red as it gets busier, so the cause of a slow computer stands out.
 - **"What caused that spike?"** Hover a CPU, memory or disk chart, even hours later, to see the busiest programs at that moment.
 - **24 hours of history** that survives a restart. Periods when Taskdeck was not running stay visibly empty.
 - **It cannot kill the wrong process.** Processes are identified by ID and start time, so a reused ID is refused.
@@ -113,9 +114,9 @@ Windows 11 Home (build 26300), the same computer, about 325 processes, updating 
 | Processes page open | 0.03–0.06% | 0.8–1.4% | 112–127 MB |
 | Performance page open | 0.03–0.07% | 0.6–1.8% | 113–127 MB |
 | Started in the tray, window never opened | 0.01% | 0.2% | 32 MB |
-| Hidden in the tray after the window was open | 0.00–0.01% | 0.0–0.3% | 95–131 MB |
+| Hidden in the tray after the window was open | 0.00–0.01% | 0.0–0.3% | 94–131 MB |
 
-The Windows program is 7.2 MB. After the window has been open once, the graphics driver stays loaded, so **on Windows the 40 MB goal is met only until the window is first opened.**
+The Windows program is 7.3 MB. After the window has been open once, the graphics driver stays loaded, so **on Windows the 40 MB goal is met only until the window is first opened.**
 
 ## Limits
 
@@ -137,7 +138,7 @@ src/platform/    system calls, behind the traits in mod.rs (linux/ and windows/)
 src/telemetry/   data model, 24-hour history, background threads
 src/ui/          the pages
 scripts/         build and install scripts
-packaging/       app icons and the Linux app menu entry
+packaging/       app icons, typeface and the Linux app menu entry
 .github/         CI and issue templates
 ```
 
@@ -160,4 +161,4 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) and the [Code of Conduct](CODE_OF_CONDUCT
 
 ## License
 
-[MIT](LICENSE), © 2026 Mohammad Owais
+[MIT](LICENSE), © 2026 Mohammad Owais. The app includes the [Barlow](https://github.com/jpt/barlow) typeface under the [SIL Open Font License](packaging/fonts/OFL.txt).

@@ -56,8 +56,21 @@ fn icon() -> egui::IconData {
     eframe::icon_data::from_png_bytes(include_bytes!("../packaging/taskdeck.png")).unwrap_or_default()
 }
 
+/// Without this, a crash on Windows would close the window without a word.
+fn show_crashes() {
+    let print = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |crash| {
+        print(crash);
+        if cfg!(windows) {
+            let page = concat!(env!("CARGO_PKG_REPOSITORY"), "/issues");
+            platform::complain(&format!("Taskdeck has stopped because of an error in the program.\n\n{crash}\n\nPlease report it at {page}"));
+        }
+    }));
+}
+
 fn window() -> eframe::Result {
     let Some(bell) = platform::first_copy() else { return Ok(()) };
+    show_crashes();
     let cfg = Config::load();
     let hidden = cfg.start_minimized;
     let mut st = State::new(Engine::start(cfg.interval_ms, cfg.persist_history), cfg);
@@ -88,7 +101,12 @@ fn window() -> eframe::Result {
         st.engine.attach(None);
         if let Err(e) = result {
             platform::finish();
-            eprintln!("taskdeck: cannot open a window: {e}");
+            let hint = match e {
+                // There is no screen, or it is gone.
+                eframe::Error::WinitEventLoop(_) => "",
+                _ => " Taskdeck needs OpenGL 2.0 or newer, and a newer graphics driver often brings it.",
+            };
+            platform::complain(&format!("Cannot open a window.{hint}\n\n{e}"));
             return Err(e);
         }
         if st.exit == Exit::Quit {

@@ -74,6 +74,11 @@ pub fn run_elevated(action: &Action) -> Result<String, ActionError> {
     }
 }
 
+/// For when there is no window. The terminal shows it, or the log of the session keeps it.
+pub fn complain(text: &str) {
+    eprintln!("taskdeck: {text}");
+}
+
 /// What the user set for all programs. The portal knows it on GNOME, KDE and others.
 pub fn wishes() -> Wishes {
     let portal = ["org.freedesktop.portal.Desktop", "/org/freedesktop/portal/desktop", "org.freedesktop.portal.Settings"];

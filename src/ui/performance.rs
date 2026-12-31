@@ -2,23 +2,25 @@
 
 use super::export::{self, Named};
 use super::format as f;
-use super::theme::{CELL, EDGE, INSET, PAD, Palette, ROUND};
+use super::theme::{EDGE, INSET, PAD, Palette, ROUND};
+use super::widgets::Figure;
 use super::{State, motion, scroll, widgets};
 use crate::telemetry::history::{CULPRIT_RES, Metric, Point, Window};
 use crate::telemetry::model::*;
-use eframe::egui::{self, Align, Align2, Color32, RichText, Sense, Stroke, StrokeKind, Ui, pos2, vec2};
+use eframe::egui::{self, Align, Align2, RichText, Sense, Stroke, StrokeKind, Ui, pos2, vec2};
 use egui_plot::{FilledArea, GridInput, GridMark, Line, LineStyle, Plot, PlotPoint, PlotPoints, VLine};
-use std::sync::Arc;
 
 pub struct Perf {
     panel: String,
     /// The user moved the time axis, so it no longer follows the clock.
     zoomed: bool,
+    /// The page showed the single cores when it was drawn last.
+    pub cores: bool,
 }
 
 impl Default for Perf {
     fn default() -> Self {
-        Self { panel: "cpu".into(), zoomed: false }
+        Self { panel: "cpu".into(), zoomed: false, cores: false }
     }
 }
 
@@ -74,7 +76,7 @@ struct Panel {
     spark_max: Option<f32>,
     charts: Vec<Chart>,
     /// What matters most, shown large.
-    figures: Vec<(&'static str, String)>,
+    figures: Vec<Figure>,
     facts: Vec<(&'static str, String)>,
 }
 
@@ -86,6 +88,16 @@ fn celsius(v: f32) -> String {
 }
 fn watts(v: f32) -> String {
     format!("{v:.1} W")
+}
+
+fn figure(name: &'static str, value: String) -> Figure {
+    (name, value, String::new())
+}
+
+/// How much of something there is, or only how much where the whole is not known.
+fn share(name: &'static str, a: String, b: Option<String>) -> Figure {
+    let (value, rest) = b.map_or((a.clone(), String::new()), |b| f::part_of(&a, &b));
+    (name, value, rest)
 }
 
 fn one(title: &'static str, key: String) -> Chart {
@@ -108,13 +120,13 @@ fn cpu(s: &Snapshot) -> Panel {
         charts.push(Chart { scale: Scale::Celsius, ..one("Temperature", "cpu/temp".into()) });
     }
     let figures = vec![
-        ("Utilization", whole(c.usage)),
-        ("Speed", f::opt(c.mhz, f::ghz)),
-        ("Temperature", f::opt(c.temp, celsius)),
-        ("Processes", f::count(c.processes.into())),
-        ("Threads", f::count(c.threads.into())),
-        (if cfg!(target_os = "linux") { "Open files" } else { "Handles" }, f::opt(c.handles, f::count)),
-        ("Up time", f::duration(c.uptime)),
+        figure("Utilization", whole(c.usage)),
+        figure("Speed", f::opt(c.mhz, f::ghz)),
+        figure("Temperature", f::opt(c.temp, celsius)),
+        figure("Processes", f::count(c.processes.into())),
+        figure("Threads", f::count(c.threads.into())),
+        figure(if cfg!(target_os = "linux") { "Open files" } else { "Handles" }, f::opt(c.handles, f::count)),
+        figure("Up time", f::duration(c.uptime)),
     ];
     let mut facts = vec![
         ("Base speed", f::opt(c.base_mhz, f::ghz)),
@@ -126,7 +138,7 @@ fn cpu(s: &Snapshot) -> Panel {
         ("L3 cache", f::opt(c.l3, f::bytes)),
     ];
     if let Some([a, b, d]) = c.load {
-        facts.push(("Load (1, 5, 15 min)", format!("{a:.2}  {b:.2}  {d:.2}")));
+        facts.push(("Load average", format!("{a:.2}  {b:.2}  {d:.2}")));
     }
     Panel {
         id: "cpu".into(),
@@ -151,20 +163,21 @@ fn memory(s: &Snapshot) -> Panel {
         charts.push(one("Swap", "swap".into()));
     }
     let kind = [m.kind.clone(), m.form.clone()].into_iter().flatten().collect::<Vec<_>>().join(" ");
+    let (used, of) = f::part_of(&f::bytes(m.used), &f::bytes(m.total));
     Panel {
         id: "mem".into(),
         title: "Memory".into(),
         subtitle: format!("{} {kind}", f::bytes(m.total)),
-        value: format!("{} / {}  {:.0}%", f::bytes(m.used), f::bytes(m.total), m.percent()),
+        value: format!("{used}{of}  {:.0}%", m.percent()),
         spark: "mem".into(),
         spark_max: Some(100.0),
         charts,
         figures: vec![
-            ("In use", f::bytes(m.used)),
-            ("Available", f::bytes(m.available)),
-            ("Cached", f::bytes(m.cached)),
-            ("Committed", format!("{} / {}", f::bytes(m.committed), f::bytes(m.commit_limit))),
-            ("Swap used", format!("{} / {}", f::bytes(m.swap_used), f::bytes(m.swap_total))),
+            figure("In use", f::bytes(m.used)),
+            figure("Available", f::bytes(m.available)),
+            figure("Cached", f::bytes(m.cached)),
+            share("Committed", f::bytes(m.committed), Some(f::bytes(m.commit_limit))),
+            share("Swap used", f::bytes(m.swap_used), Some(f::bytes(m.swap_total))),
         ],
         facts: vec![
             ("Speed", f::opt(m.speed_mts, |v| format!("{v} MT/s"))),
@@ -183,11 +196,11 @@ fn disk(d: &Disk) -> Panel {
     let key = |k: &str| format!("disk/{}/{k}", d.id);
     let throughput = pair("Throughput", (key("read"), "Read"), (key("write"), "Write"), Scale::Bytes);
     let figures = vec![
-        ("Active time", whole(d.active)),
-        ("Average response", f::opt(d.latency_ms, |v| format!("{v:.2} ms"))),
-        ("Read", f::rate(d.read)),
-        ("Write", f::rate(d.write)),
-        ("Transfers", format!("{:.0} /s", d.iops)),
+        figure("Active time", whole(d.active)),
+        figure("Average response", f::opt(d.latency_ms, |v| format!("{v:.2} ms"))),
+        figure("Read", f::rate(d.read)),
+        figure("Write", f::rate(d.write)),
+        figure("Transfers", format!("{:.0} /s", d.iops)),
     ];
     let mut facts = vec![
         ("Capacity", f::bytes(d.size)),
@@ -209,19 +222,20 @@ fn disk(d: &Disk) -> Panel {
 
 fn net(n: &Net) -> Panel {
     let key = |k: &str| format!("net/{}/{k}", n.id);
+    let (down, up) = f::both_bits(n.rx, n.tx);
     Panel {
         id: format!("net/{}", n.id),
         title: n.kind.into(),
         subtitle: n.name.clone(),
-        value: if n.up { format!("\u{2193} {}  \u{2191} {}", f::bits(n.rx), f::bits(n.tx)) } else { "Not connected".into() },
+        value: if n.up { format!("\u{2193} {down}  \u{2191} {up}") } else { "Not connected".into() },
         spark: key("rx"),
         spark_max: None,
         charts: vec![pair("Throughput", (key("rx"), "Receive"), (key("tx"), "Send"), Scale::Bits)],
         figures: vec![
-            ("Receive", f::bits(n.rx)),
-            ("Send", f::bits(n.tx)),
-            ("Received in total", f::bytes(n.rx_total)),
-            ("Sent in total", f::bytes(n.tx_total)),
+            figure("Receive", f::bits(n.rx)),
+            figure("Send", f::bits(n.tx)),
+            figure("Received in total", f::bytes(n.rx_total)),
+            figure("Sent in total", f::bytes(n.tx_total)),
         ],
         facts: vec![
             ("Link speed", f::opt(n.link_mbps, |v| format!("{v} Mbps"))),
@@ -248,7 +262,6 @@ fn gpu(g: &Gpu) -> Panel {
     if g.power_w.is_some() {
         charts.push(Chart { scale: Scale::Watts, ..one("Power", key("power")) });
     }
-    let of = |a: String, b: Option<String>| b.map_or(a.clone(), |b| format!("{a} / {b}"));
     Panel {
         id: format!("gpu/{}", g.id),
         title: "GPU".into(),
@@ -262,10 +275,10 @@ fn gpu(g: &Gpu) -> Panel {
         spark_max: Some(100.0),
         charts,
         figures: vec![
-            ("Utilization", f::opt(g.util, whole)),
-            ("Temperature", f::opt(g.temp, celsius)),
-            ("Video memory", of(f::opt(g.vram_used, f::bytes), g.vram_total.map(f::bytes))),
-            ("Power", of(f::opt(g.power_w, watts), g.power_limit_w.map(watts))),
+            figure("Utilization", f::opt(g.util, whole)),
+            figure("Temperature", f::opt(g.temp, celsius)),
+            share("Video memory", f::opt(g.vram_used, f::bytes), g.vram_total.map(f::bytes)),
+            share("Power", f::opt(g.power_w, watts), g.power_limit_w.map(watts)),
         ],
         facts: vec![
             ("Fan", f::opt(g.fan, whole)),
@@ -306,7 +319,11 @@ fn axis_top(c: &Chart, data: &[Vec<Point>]) -> f32 {
 }
 
 /// Height of every chart but the first.
-const SMALL: f32 = 110.0;
+const SMALL: f32 = 90.0;
+/// What a chart needs besides its height: its name and the edge of its card.
+const AROUND: f32 = 40.0;
+/// Height of the card with the bar of what fills the memory.
+const COMPOSITION: f32 = 60.0;
 
 pub fn show(ui: &mut Ui, p: &Palette, st: &mut State) {
     let snap = st.snap.clone();
@@ -318,7 +335,7 @@ pub fn show(ui: &mut Ui, p: &Palette, st: &mut State) {
             ui.add_space(INSET - 2.0);
             for (i, x) in list.iter().enumerate() {
                 if device(ui, p, st, x, i == at, snap.time) {
-                    st.perf = Perf { panel: x.id.clone(), zoomed: false };
+                    st.perf = Perf { panel: x.id.clone(), ..Perf::default() };
                 }
             }
             ui.add_space(INSET - 2.0);
@@ -327,42 +344,48 @@ pub fn show(ui: &mut Ui, p: &Palette, st: &mut State) {
     });
     let side = r.response.rect;
     ui.painter().vline(side.right() - 0.5, side.y_range(), Stroke::new(1.0, p.border));
-    let frame = egui::Frame::new().inner_margin(egui::Margin { left: EDGE as i8, right: 0, top: 12, bottom: 0 });
+    let frame = egui::Frame::new().inner_margin(egui::Margin { top: 12, ..egui::Margin::ZERO });
     egui::CentralPanel::default().frame(frame).show(ui, |ui| {
         let panel = &list[at];
-        widgets::beside_bar(ui, |ui| head(ui, p, st, panel));
+        st.perf.cores = panel.id == "cpu" && st.cfg.per_core;
+        widgets::between(ui, |ui| head(ui, p, st, panel));
         let area = egui::ScrollArea::vertical().auto_shrink(false);
-        let out = area.show(ui, |ui| widgets::beside_bar(ui, |ui| {
-            let rest = panel.charts.get(1..).unwrap_or_default();
-            let per_row = if ui.available_width() > 640.0 { 2 } else { 1 };
-            // The first chart takes what the rest of the page leaves, so that all of it is in view.
-            let below = widgets::figures_height(ui, panel.figures.len()) + widgets::facts_height(ui, panel.facts.len());
-            let below = below + rest.len().div_ceil(per_row) as f32 * (SMALL + 44.0) + if panel.id == "mem" { 44.0 } else { 0.0 };
-            let main = (ui.available_height() - below - 84.0).clamp(190.0, 620.0);
-            if panel.id == "cpu" && st.cfg.per_core {
-                cores(ui, p, st, &snap);
-            } else if let Some(c) = panel.charts.first() {
-                chart(ui, p, st, c, snap.time, main);
-            } else {
-                let text = "This driver does not report utilization. The values below are everything it exposes.";
-                ui.label(RichText::new(text).color(p.muted));
-            }
-            if panel.id == "mem" {
-                composition(ui, p, &snap.mem);
-            }
-            for pair in rest.chunks(per_row) {
-                ui.columns(pair.len(), |cols| {
-                    for (ui, c) in cols.iter_mut().zip(pair) {
-                        chart(ui, p, st, c, snap.time, SMALL);
-                    }
-                });
-            }
-            ui.add_space(INSET);
-            widgets::figures(ui, p, &panel.figures);
-            ui.add_space(PAD);
-            widgets::facts(ui, p, &panel.facts);
-            ui.add_space(EDGE);
-        }));
+        let out = area.show(ui, |ui| {
+            let view = ui.available_height();
+            widgets::between(ui, |ui| {
+                // Everything here lies on cards with the same space between them.
+                ui.spacing_mut().item_spacing = vec2(INSET, INSET);
+                ui.add_space(2.0);
+                let rest = panel.charts.get(1..).unwrap_or_default();
+                let per_row = if ui.available_width() > 640.0 { 2 } else { 1 };
+                // The first chart takes what the rest of the page leaves, so that all of it is in view.
+                let mut below = widgets::figures_height(ui, &panel.figures) + widgets::table_height(ui, &panel.facts);
+                below += rest.len().div_ceil(per_row) as f32 * (SMALL + AROUND + INSET);
+                below += if panel.id == "mem" { COMPOSITION + INSET } else { 0.0 };
+                let main = view - below - 3.0 * INSET - EDGE;
+                if st.perf.cores {
+                    cores(ui, p, st, &snap, main);
+                } else if let Some(c) = panel.charts.first() {
+                    chart(ui, p, st, c, snap.time, (main - AROUND).clamp(160.0, 620.0));
+                } else {
+                    let text = "This driver does not report utilization. The values below are everything it exposes.";
+                    ui.label(RichText::new(text).color(p.muted));
+                }
+                if panel.id == "mem" {
+                    composition(ui, p, &snap.mem);
+                }
+                for pair in rest.chunks(per_row) {
+                    ui.columns(pair.len(), |cols| {
+                        for (ui, c) in cols.iter_mut().zip(pair) {
+                            chart(ui, p, st, c, snap.time, SMALL);
+                        }
+                    });
+                }
+                widgets::figures(ui, p, &panel.figures);
+                widgets::table(ui, p, &panel.facts);
+                ui.add_space(INSET);
+            });
+        });
         scroll::hold(ui, &out);
     });
 }
@@ -430,30 +453,42 @@ fn head(ui: &mut Ui, p: &Palette, st: &mut State, panel: &Panel) {
     ui.add_space(2.0);
 }
 
-fn cores(ui: &mut Ui, p: &Palette, st: &State, s: &Snapshot) {
-    let n = s.cpu.cores.len().max(1);
-    let cols = ((ui.available_width() / 150.0) as usize).clamp(1, 8).min(n);
-    let size = vec2((ui.available_width() - 4.0 * (cols - 1) as f32) / cols as f32, 74.0);
+/// Every logical processor on a card of its own. Together they fill `room` if they can.
+fn cores(ui: &mut Ui, p: &Palette, st: &State, s: &Snapshot, room: f32) {
+    let c = &s.cpu;
+    let cols = widgets::even_cols(c.cores.len(), ((ui.available_width() + INSET) / (112.0 + INSET)) as usize);
+    let rows = c.cores.len().div_ceil(cols).max(1) as f32;
+    let height = ((room + INSET) / rows - INSET).clamp(78.0, 128.0);
+    let size = vec2((ui.available_width() - INSET * (cols - 1) as f32) / cols as f32, height.floor());
     let Ok(h) = st.engine.shared.history.read() else { return };
-    ui.spacing_mut().item_spacing = vec2(4.0, 4.0);
-    for row in (0..s.cpu.cores.len()).collect::<Vec<_>>().chunks(cols) {
+    for row in (0..c.cores.len()).collect::<Vec<_>>().chunks(cols) {
         ui.horizontal(|ui| {
             for &i in row {
                 let (rect, r) = ui.allocate_exact_size(size, Sense::hover());
                 if !ui.is_rect_visible(rect) {
                     continue;
                 }
+                let temp = c.temps.get(i).copied().flatten().map(celsius);
+                let name = format!("CPU {i}");
+                widgets::card_at(ui, p, rect);
                 let pts = h.window(&format!("cpu/{i}"), st.cfg.window, s.time);
-                widgets::sparkline(ui, p, rect, &pts, 100.0);
-                let label = rect.shrink2(vec2(8.0, 6.0));
-                widgets::text_in(ui, label, Align2::LEFT_TOP, &format!("CPU {i}"), 12.0, p.muted);
-                widgets::text_in(ui, label, Align2::RIGHT_TOP, &whole(s.cpu.cores[i]), 12.5, p.text);
+                let text = rect.shrink2(vec2(10.0, 8.0));
+                widgets::trace(ui, p, text.with_min_y(text.top() + 40.0), &pts, 100.0);
+                widgets::text_in(ui, text, Align2::LEFT_TOP, &name, 12.0, p.muted);
+                widgets::text_in(ui, text.translate(vec2(0.0, 15.0)), Align2::LEFT_TOP, &whole(c.cores[i]), 17.0, p.text);
+                if let Some(t) = &temp {
+                    widgets::text_in(ui, text, Align2::RIGHT_TOP, t, 12.0, p.text);
+                }
                 let peak = pts.iter().map(|q| q.max).filter(|v| !v.is_nan()).fold(0.0, f32::max);
-                r.on_hover_text(format!("Now {}, peak {}", f::pct(s.cpu.cores[i]), f::pct(peak)));
+                let mut note = format!("{name}: {} now, {} at most", f::pct(c.cores[i]), f::pct(peak));
+                if let Some(t) = &temp {
+                    note += &format!("\nIts core is at {t}");
+                }
+                r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, note.clone()));
+                r.on_hover_text_at_pointer(note);
             }
         });
     }
-    ui.add_space(6.0);
 }
 
 fn composition(ui: &mut Ui, p: &Palette, m: &Mem) {
@@ -463,8 +498,9 @@ fn composition(ui: &mut Ui, p: &Palette, m: &Mem) {
         ("Cache, freed on demand", cached, p.accent.gamma_multiply(0.35)),
         ("Free", m.available - cached, p.raised),
     ];
-    ui.scope(|ui| {
+    widgets::card(ui, egui::Margin::same(PAD as i8), p, |ui| {
         ui.spacing_mut().item_spacing.x = 6.0;
+        ui.spacing_mut().interact_size.y = 16.0;
         let (bar, _) = ui.allocate_exact_size(vec2(ui.available_width(), 12.0), Sense::hover());
         let mut x = bar.left();
         for (i, (name, v, color)) in parts.into_iter().enumerate() {
@@ -484,7 +520,6 @@ fn composition(ui: &mut Ui, p: &Palette, m: &Mem) {
             }
         });
     });
-    ui.add_space(6.0);
 }
 
 /// Marks at round clock times, at most `most` of them.
@@ -508,10 +543,13 @@ fn chart(ui: &mut Ui, p: &Palette, st: &mut State, c: &Chart, now: f64, height: 
     let top = axis_top(c, &data);
     let end = (now / w.resolution()).floor() * w.resolution();
     let begin = end - w.seconds() + w.resolution();
+    let margin = egui::Margin { left: PAD as i8, right: PAD as i8, top: 9, bottom: 6 };
     ui.push_id((c.title, &c.series[0].key), |ui| {
-        ui.vertical(|ui| {
+        widgets::card(ui, margin, p, |ui| {
+            ui.spacing_mut().item_spacing.y = 9.0;
+            ui.spacing_mut().interact_size.y = 16.0;
             ui.horizontal(|ui| {
-                ui.label(RichText::new(c.title).size(CELL).color(p.muted));
+                ui.label(RichText::new(c.title).size(12.5).color(p.text));
                 if c.series.len() > 1 {
                     ui.add_space(8.0);
                     for s in &c.series {
@@ -556,6 +594,8 @@ fn chart(ui: &mut Ui, p: &Palette, st: &mut State, c: &Chart, now: f64, height: 
                 })
                 .y_axis_formatter(move |m, _| scale.show(m.value as f32))
                 .y_axis_min_width(48.0);
+            // Lies below the lines, but only the plot knows where it goes.
+            let area = ui.painter().add(egui::Shape::Noop);
             let r = plot.show(ui, |plot| {
                 if !zoomed {
                     plot.set_plot_bounds_x(begin..=end);
@@ -577,8 +617,15 @@ fn chart(ui: &mut Ui, p: &Palette, st: &mut State, c: &Chart, now: f64, height: 
                     plot.vline(VLine::new("cursor", t).stroke(Stroke::new(1.0, p.muted)));
                 }
             });
+            let frame = *r.transform.frame();
+            let place = |q: &Point| r.transform.position_from_point(&PlotPoint::new(q.t, q.avg));
+            let below = c.series.iter().zip(&data).filter(|x| !x.0.dashed);
+            let shapes = below.flat_map(|(_, pts)| pts.split(|q| q.avg.is_nan())).map(|run| {
+                widgets::below(&run.iter().map(place).collect::<Vec<_>>(), frame.y_range(), p.accent)
+            });
+            ui.painter().with_clip_rect(frame.intersect(ui.clip_rect())).set(area, egui::Shape::Vec(shapes.collect()));
             // The same thin frame as around the small graphs.
-            ui.painter().rect_stroke(*r.transform.frame(), 2.0, Stroke::new(1.0, p.accent.gamma_multiply(0.45)), StrokeKind::Inside);
+            ui.painter().rect_stroke(frame, 4.0, Stroke::new(1.0, p.accent.gamma_multiply(0.28)), StrokeKind::Inside);
             let resp = r.response;
             let pinched = resp.hovered() && ui.input(|i| i.zoom_delta()) != 1.0;
             if resp.dragged() || pinched {
@@ -593,7 +640,6 @@ fn chart(ui: &mut Ui, p: &Palette, st: &mut State, c: &Chart, now: f64, height: 
             }
         });
     });
-    ui.add_space(6.0);
 }
 
 fn nearest(pts: &[Point], x: f64) -> Option<usize> {
@@ -621,18 +667,12 @@ fn legend(ui: &mut Ui, p: &Palette, s: &Series) {
 fn draw<'a>(plot: &mut egui_plot::PlotUi<'a>, p: &Palette, s: &Series, pts: &[Point], n: usize, band: bool) {
     for (k, run) in pts.split(|q| q.avg.is_nan()).enumerate().filter(|r| !r.1.is_empty()) {
         let line = |v: fn(&Point) -> f32| run.iter().map(|q| PlotPoint::new(q.t, v(q))).collect::<Vec<_>>();
-        if !s.dashed {
-            let area = Line::new(format!("area {n} {k}"), PlotPoints::Owned(line(|q| q.avg)));
-            let area = area.stroke(Stroke::new(0.0, Color32::TRANSPARENT)).fill(0.0).fill_alpha(1.0);
-            let tint = p.panel.lerp_to_gamma(p.accent, 0.16);
-            plot.line(area.gradient_color(Arc::new(move |_| tint), true).allow_hover(false));
-            if band && run.len() > 1 {
-                // Lowest to highest value inside each bucket.
-                let col = |v: fn(&Point) -> f32| run.iter().map(|q| f64::from(v(q))).collect::<Vec<_>>();
-                let xs: Vec<f64> = run.iter().map(|q| q.t).collect();
-                let range = FilledArea::new(format!("range {n} {k}"), &xs, &col(|q| q.min), &col(|q| q.max));
-                plot.add(range.fill_color(p.accent.gamma_multiply(0.28)).allow_hover(false));
-            }
+        if !s.dashed && band && run.len() > 1 {
+            // Lowest to highest value inside each bucket.
+            let col = |v: fn(&Point) -> f32| run.iter().map(|q| f64::from(v(q))).collect::<Vec<_>>();
+            let xs: Vec<f64> = run.iter().map(|q| q.t).collect();
+            let range = FilledArea::new(format!("range {n} {k}"), &xs, &col(|q| q.min), &col(|q| q.max));
+            plot.add(range.fill_color(p.accent.gamma_multiply(0.28)).allow_hover(false));
         }
         let style = if s.dashed { LineStyle::Dashed { length: 6.0 } } else { LineStyle::Solid };
         let line = Line::new(format!("line {n} {k}"), PlotPoints::Owned(line(|q| q.avg)));
@@ -707,6 +747,17 @@ mod tests {
         for m in marks {
             assert!(f::clock(m.value).ends_with(":00:00"), "{}", f::clock(m.value));
         }
+    }
+
+    #[test]
+    fn a_unit_stands_only_once_in_the_narrow_list() {
+        let mem = Mem { total: 16 << 30, used: 8 << 30, ..Mem::default() };
+        assert_eq!(memory(&Snapshot { mem, ..Snapshot::default() }).value, "8.0 / 16.0 GB  50%");
+        // In kilobits per second.
+        let value = |rx: f32, tx: f32| net(&Net { up: true, rx: rx * 125.0, tx: tx * 125.0, ..Net::default() }).value;
+        assert_eq!(value(175.0, 259.0), "\u{2193} 175  \u{2191} 259 Kbps");
+        assert_eq!(value(250e3, 500.0), "\u{2193} 250  \u{2191} 0.5 Mbps", "the unit of the faster one");
+        assert_eq!(value(0.0, 0.0), "\u{2193} 0  \u{2191} 0 Kbps");
     }
 
     #[test]

@@ -198,19 +198,25 @@ fn column(c: Col, live: bool) -> Column {
         // Takes what the others leave, so the numbers stay in view when the window changes.
         Col::Name if live => return Column::remainder().at_least(NAMES_LEAST).clip(true).resizable(false),
         _ if live => return Column::exact(live_width(c)).clip(true),
-        Col::Name => return Column::initial(232.0).at_least(160.0).clip(true),
-        Col::Cmd => return Column::initial(520.0).at_least(120.0).clip(true),
+        Col::Name => return Column::initial(210.0).at_least(160.0).clip(true),
+        // The last one goes on to the edge of a wide window.
+        Col::Cmd => return Column::remainder().at_least(520.0).clip(true).resizable(false),
         Col::Path => 260.0,
-        Col::User => 104.0,
-        Col::Status => 92.0,
-        Col::Started => 148.0,
-        Col::Rss | Col::Virt => 84.0,
-        _ => 68.0,
+        Col::User => 132.0,
+        Col::Status => 80.0,
+        Col::Started => 104.0,
+        #[cfg(target_os = "linux")]
+        Col::Nice => 52.0,
+        Col::Rss | Col::Virt => 82.0,
+        Col::Pid | Col::Ppid | Col::Cpu => 62.0,
+        _ => 66.0,
     };
     Column::initial(w).at_least(44.0).clip(true)
 }
 
-fn value(c: Col, r: &Row, p: Option<&Proc>) -> String {
+fn value(c: Col, r: &Row, p: Option<&Proc>, now: f64) -> String {
+    // Threads of the kernel have no memory of their own, which is not the same as using little.
+    let memory = |v: u64| if v == 0 { f::NONE.to_owned() } else { f::bytes(v) };
     let field = |g: &dyn Fn(&Proc) -> String| p.map(g).unwrap_or_default();
     let s = &r.sums;
     match c {
@@ -228,9 +234,9 @@ fn value(c: Col, r: &Row, p: Option<&Proc>) -> String {
         Col::Priority => field(&|p| p.priority.to_string()),
         #[cfg(target_os = "linux")]
         Col::Nice => field(&|p| f::opt(p.nice, |n| n.to_string())),
-        Col::Virt => field(&|p| f::bytes(p.virt)),
-        Col::Rss => field(&|p| f::bytes(p.rss)),
-        Col::Started => field(&|p| f::stamp(p.started)),
+        Col::Virt => field(&|p| memory(p.virt)),
+        Col::Rss => field(&|p| memory(p.rss)),
+        Col::Started => field(&|p| f::moment(p.started, now)),
         Col::Path => field(&|p| p.exe.to_string()),
         Col::Cmd => field(&|p| p.cmd.to_string()),
     }
@@ -325,11 +331,9 @@ pub fn show(ui: &mut Ui, p: &Palette, st: &mut State, t: usize) {
                                 // One surface from the first row to the last. The veil of the row lies over it.
                                 ui.painter().rect_filled(ui.max_rect(), 0.0, p.cell(heat(c, &r.sums, &snap)).blend(veil));
                             }
-                            if live {
-                                edge(ui, p);
-                            }
+                            edge(ui, p);
                             if !is_section(r) {
-                                cell(ui, p, c, r, proc);
+                                cell(ui, p, c, r, proc, snap.time);
                             }
                         });
                     }
@@ -352,6 +356,10 @@ pub fn show(ui: &mut Ui, p: &Palette, st: &mut State, t: usize) {
             table.pulled = scroll::pull(ui, &body);
         });
         scroll::hold(ui, &wide);
+        // A column that is cut off by the edge of the window fades out there.
+        if wide.content_size.x - wide.state.clamped_offset().x > wide.inner_rect.width() + 1.0 {
+            widgets::fade_right(ui, wide.inner_rect, p.panel);
+        }
     });
     if table.hover != hover {
         ui.ctx().request_repaint();
@@ -427,7 +435,7 @@ fn edge(ui: &Ui, p: &Palette) {
 fn header(ui: &mut Ui, p: &Palette, c: Col, total: Option<&Total>, sort: &mut (Col, bool)) {
     let on = sort.0 == c;
     let all = ui.max_rect();
-    let r = ui.interact(all, ui.scope_id().with(title(c)), Sense::click());
+    let r = in_view(ui, title(c), Sense::click());
     let full = total.and_then(|t| t.percent).is_some_and(|v| v >= 90.0);
     if full {
         ui.painter().rect_filled(all, 0.0, p.cell(1.0));
@@ -539,10 +547,11 @@ fn name_cell(ui: &mut Ui, p: &Palette, r: &Row, snap: &Snapshot, folds: Option<u
     }
 }
 
-fn cell(ui: &mut Ui, p: &Palette, c: Col, r: &Row, proc: Option<&Proc>) {
+fn cell(ui: &mut Ui, p: &Palette, c: Col, r: &Row, proc: Option<&Proc>, now: f64) {
     let rect = ui.max_rect();
-    let text = value(c, r, proc);
-    let quiet = matches!(c, Col::Pid | Col::Ppid | Col::User | Col::Status | Col::Path | Col::Cmd | Col::Started | Col::Threads) || text == f::NONE;
+    let text = value(c, r, proc, now);
+    // What says how much a program needs stands out from what only describes it.
+    let quiet = !(is_load(c) || matches!(c, Col::Rss | Col::Virt)) || text == f::NONE;
     let color = match proc.map(|q| q.state) {
         Some(ProcState::Suspended) if c == Col::Status => p.text,
         #[cfg(target_os = "linux")]
@@ -551,10 +560,19 @@ fn cell(ui: &mut Ui, p: &Palette, c: Col, r: &Row, proc: Option<&Proc>) {
         _ => p.text,
     };
     let align = if numeric(c) { Align2::RIGHT_CENTER } else { Align2::LEFT_CENTER };
-    widgets::text_in(ui, rect.shrink2(vec2(INSET, 0.0)), align, &text, CELL, color);
-    if matches!(c, Col::Cmd | Col::Path) && text.len() > 30 {
-        ui.interact(rect, ui.scope_id().with("full"), Sense::hover()).on_hover_text(text);
-    }
+    let whole = widgets::text_in(ui, rect.shrink2(vec2(INSET, 0.0)), align, &text, CELL, color);
+    let full = match (c, proc) {
+        (Col::Started, Some(q)) => f::stamp(q.started),
+        _ if whole => return,
+        _ => text,
+    };
+    in_view(ui, "full", Sense::hover()).on_hover_text(full);
+}
+
+/// Feels the pointer only where the cell can be seen. A note stays open for as long as the pointer
+/// is in what it belongs to, so it would outlive a column that the properties cover.
+fn in_view(ui: &Ui, id: &str, sense: Sense) -> egui::Response {
+    ui.interact(ui.max_rect().intersect(ui.clip_rect()), ui.scope_id().with(id), sense)
 }
 
 /// What can be done with the selected row, from right to left.
@@ -709,6 +727,82 @@ mod tests {
             let taken: f32 = fitting(PROCESSES, room).iter().skip(1).map(|c| live_width(*c)).sum();
             assert!(count(room) == 6 || room - taken >= NAMES, "{room}: names keep {}", room - taken);
         }
+    }
+
+    fn a_thread_of_the_kernel() -> (Row, Proc) {
+        let p = Proc {
+            pid: 2,
+            ppid: 0,
+            start: 1,
+            started: 1_790_000_000.0,
+            name: "kthreadd".into(),
+            app: None,
+            kind: ProcKind::System,
+            exe: "".into(),
+            icon: "".into(),
+            cmd: "".into(),
+            user: "root".into(),
+            state: ProcState::Running,
+            cpu: 0.0,
+            mem: 0,
+            rss: 0,
+            virt: 0,
+            disk_read: None,
+            disk_write: None,
+            net: None,
+            gpu: None,
+            threads: 1,
+            priority: 20,
+            nice: Some(0),
+        };
+        let key = Key::Proc(p.pid, p.start);
+        (Row { key, label: p.name.clone(), depth: 0, index: Some(0), members: vec![0], open: None, sums: rows::Sums::default() }, p)
+    }
+
+    #[test]
+    fn a_note_goes_away_when_the_properties_cover_its_column() {
+        let pal = Palette::pick(&crate::config::Config::default(), true, None);
+        let (r, p) = a_thread_of_the_kernel();
+        let place = Rect::from_min_size(egui::pos2(300.0, 100.0), vec2(104.0, HEAD));
+        // The pointer rests on `on`. They open after a second, and the table ends left of the column then.
+        let shown = |on: &str, note: &str, add: &dyn Fn(&mut Ui)| {
+            let seen = widgets::tests::resting(on, |i, ui| {
+                ui.set_clip_rect(ui.clip_rect().with_max_x(if i < 30 { 800.0 } else { 290.0 }));
+                ui.scope_builder(egui::UiBuilder::new().max_rect(place), |ui| add(ui));
+            });
+            [29, 59].map(|i| seen[i].iter().any(|t| t == note))
+        };
+        let (short, whole) = (f::moment(p.started, p.started), f::stamp(p.started));
+        assert_eq!(shown(&short, &whole, &|ui| cell(ui, &pal, Col::Started, &r, Some(&p), p.started)), [true, false], "a cell");
+        let c = Col::Rss;
+        assert_eq!(shown(title(c), hint(c), &|ui| header(ui, &pal, c, None, &mut (Col::Cpu, true))), [true, false], "a title");
+    }
+
+    #[test]
+    fn a_path_is_repeated_at_the_pointer_only_when_a_part_of_it_cannot_be_read() {
+        let pal = Palette::pick(&crate::config::Config::default(), true, None);
+        let place = Rect::from_min_size(egui::pos2(300.0, 100.0), vec2(260.0, ROW));
+        let times = |path: &str, right: f32| {
+            let (r, mut p) = a_thread_of_the_kernel();
+            p.exe = path.into();
+            let seen = widgets::tests::resting(path, |_, ui| {
+                ui.set_clip_rect(ui.clip_rect().with_max_x(right));
+                ui.scope_builder(egui::UiBuilder::new().max_rect(place), |ui| cell(ui, &pal, Col::Path, &r, Some(&p), p.started));
+            });
+            seen[59].iter().filter(|t| *t == path).count()
+        };
+        assert_eq!(times("/usr/libexec/gsd-disk-utility-no", 800.0), 1, "all of it is there");
+        assert_eq!(times("/usr/libexec/evolution-data-server/evolution-alarm-notify", 800.0), 2, "longer than the column");
+        assert_eq!(times("/usr/bin/gnome-shell", 400.0), 2, "the window ends before the path does");
+    }
+
+    #[test]
+    fn a_thread_of_the_kernel_shows_no_memory_instead_of_none_used() {
+        let (r, mut p) = a_thread_of_the_kernel();
+        let show = |p: &Proc| [Col::Rss, Col::Virt].map(|c| value(c, &r, Some(p), p.started));
+        assert_eq!(show(&p), [f::NONE, f::NONE]);
+        (p.rss, p.virt) = (3 << 20, 5 << 20);
+        assert_eq!(show(&p), ["3.0 MB", "5.0 MB"]);
     }
 
     #[test]

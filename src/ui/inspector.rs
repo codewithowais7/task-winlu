@@ -143,7 +143,7 @@ fn line(ui: &mut Ui, p: &Palette, k: &str, v: &str) {
     ui.horizontal(|ui| {
         ui.label(RichText::new(k).color(p.muted));
         ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
-            ui.add(egui::Label::new(RichText::new(v).color(p.text)).truncate().selectable(true)).on_hover_text(v);
+            ui.add(egui::Label::new(RichText::new(v).color(p.text)).truncate().selectable(true));
         });
     });
 }
@@ -182,7 +182,7 @@ fn list(ui: &mut Ui, p: &Palette, items: &[String], empty: &str) {
     }
     let out = egui::ScrollArea::vertical().max_height(260.0).show_rows(ui, 16.0, items.len(), |ui, range| {
         for s in &items[range] {
-            ui.add(egui::Label::new(RichText::new(s).small().color(p.muted)).truncate().selectable(true)).on_hover_text(s);
+            ui.add(egui::Label::new(RichText::new(s).small().color(p.muted)).truncate().selectable(true));
         }
     });
     scroll::hold(ui, &out);

@@ -113,6 +113,8 @@ pub struct Cpu {
     pub l2: Option<u64>,
     pub l3: Option<u64>,
     pub temp: Option<f32>,
+    /// Of the physical core behind each entry of `cores`. Empty where they have no sensors of their own.
+    pub temps: Vec<Option<f32>>,
     pub load: Option<[f32; 3]>,
     pub processes: u32,
     pub threads: u32,
@@ -269,6 +271,8 @@ pub struct StartupItem {
     pub id: String,
     pub name: String,
     pub command: String,
+    /// What `platform::icon` finds its picture by. Empty for a service.
+    pub icon: String,
     pub source: StartupSource,
     pub enabled: bool,
 }
@@ -295,7 +299,7 @@ impl StartupSource {
     pub fn label(self) -> &'static str {
         match self {
             Self::UserAutostart | Self::SystemAutostart => "Autostart entry",
-            Self::UserUnit => "systemd user unit",
+            Self::UserUnit => "Service",
             Self::UserRun | Self::MachineRun => "Registry",
             Self::MachineRun32 => "Registry (32-bit)",
             Self::UserFolder | Self::CommonFolder => "Startup folder",

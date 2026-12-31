@@ -18,6 +18,8 @@ pub const PAD: f32 = 12.0;
 pub const EDGE: f32 = 16.0;
 /// Corner of a button or field. What lies inside of one is rounder by its margin less.
 pub const ROUND: f32 = 5.0;
+/// Corner of a card.
+pub const CARD: f32 = 8.0;
 /// Text of controls.
 pub const BODY: f32 = 13.5;
 /// Text of tables.
@@ -31,6 +33,8 @@ pub struct Palette {
     pub foot: Color32,
     /// The page.
     pub panel: Color32,
+    /// What belongs together lies on a card, which is a little closer to the eye than the page.
+    pub card: Color32,
     /// Menus, dialogs and notices, which float above the page.
     pub float: Color32,
     /// Fill of controls. Transparent, like the next two, so it suits every surface.
@@ -105,6 +109,7 @@ const DARK: Palette = Palette {
     bg: hex(0x202020),
     foot: hex(0x1D1D1D),
     panel: hex(0x191919),
+    card: hex(0x222222),
     float: hex(0x2B2B2B),
     raised: veil(true, 14),
     hover: veil(true, 24),
@@ -122,7 +127,8 @@ const LIGHT: Palette = Palette {
     dark: false,
     bg: hex(0xF1F1F1),
     foot: hex(0xF3F3F3),
-    panel: hex(0xFCFCFC),
+    panel: hex(0xFAFAFA),
+    card: hex(0xFFFFFF),
     float: hex(0xFFFFFF),
     raised: veil(false, 11),
     hover: veil(false, 20),
@@ -437,8 +443,8 @@ mod tests {
                 }
                 assert!(contrast(p.muted, p.cell(0.0)) >= 4.5, "a quiet number, accent {i} {system:?}");
                 assert!(contrast(p.accent, p.on_accent) >= 4.5, "accent {i} {system:?}");
-                assert!(contrast(p.accent, p.panel) >= 3.0, "a line in a graph, accent {i} {system:?}");
-                for back in [p.bg, p.foot, p.panel, p.float] {
+                assert!(contrast(p.accent, p.card) >= 3.0, "a line in a graph, accent {i} {system:?}");
+                for back in [p.bg, p.foot, p.panel, p.card, p.float] {
                     for fill in [Color32::TRANSPARENT, p.raised, p.selected()] {
                         let back = back.blend(fill);
                         assert!(contrast(p.muted, back) >= 4.5 && contrast(p.text, back) >= 7.0, "{back:?}");

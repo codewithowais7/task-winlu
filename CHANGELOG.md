@@ -2,6 +2,16 @@
 
 What changes for the people who use Task Winlu. Versions follow [Semantic Versioning](https://semver.org).
 
+## 0.3.0
+
+- **The temperature of each core.** On Ubuntu with an Intel processor, **Performance → CPU → Per core** shows it next to the load. Windows and most AMD processors do not report it.
+- **Cards.** Graphs, cores and numbers lie on cards with a soft shadow, in one grid that follows the size of the window. In numbers such as "8.5 / 14.8 GB", the one that matters is large.
+- **Short peaks stay visible** in the small graphs over a long time, as a pale area behind the line.
+- **Startup apps have readable names on Ubuntu**, and the icon that belongs to them.
+- **Details** cuts off less: the start is short, such as "14:05:31" or "31 Dec, 21:40", and the whole date is one hover away.
+- **Notes at the pointer** show what is cut off, once. They no longer repeat what can be read anyway, or stay open on top of the properties.
+- **Opening Task Winlu just while it closes** works. Before, the next start could open a second window.
+
 ## 0.2.0
 
 - **Open it with a shortcut.** On Ubuntu, **Ctrl+Shift+Esc** opens Task Winlu, as soon as you have opened the installed app once. If the keys already have another use, that stays as it is. On Windows they belong to its own task manager, so it is **Win+Shift+Esc** there, once you turn it on. The switch is in the settings.

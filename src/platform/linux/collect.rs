@@ -57,6 +57,8 @@ pub struct Linux {
     cpu_fixed: Cpu,
     mem_fixed: Mem,
     temp: Option<PathBuf>,
+    core_temps: Vec<(PathBuf, Vec<usize>)>,
+    watch_cores: bool,
     host: String,
     os: String,
     slow_at: Option<Instant>,
@@ -86,6 +88,8 @@ impl Linux {
             cpu_fixed: cpu_fixed(),
             mem_fixed: memory_modules(),
             temp: cpu_temp_path(),
+            core_temps: core_sensors(Path::new("/sys/class/hwmon"), Path::new("/sys/devices/system/cpu")),
+            watch_cores: false,
             host: read("/proc/sys/kernel/hostname").unwrap_or_default(),
             os: os_name(),
             slow_at: None,
@@ -117,6 +121,17 @@ impl Linux {
             c.mhz = Some(mhz.iter().sum::<f32>() / mhz.len() as f32 / 1000.0);
         }
         c.temp = self.temp.as_ref().and_then(read_num::<f32>).map(|t| t / 1000.0);
+        if self.watch_cores && !self.core_temps.is_empty() {
+            c.temps = vec![None; c.cores.len()];
+        }
+        for (sensor, cpus) in self.core_temps.iter().filter(|_| self.watch_cores) {
+            let now = read_num::<f32>(sensor).map(|t| t / 1000.0);
+            for i in cpus {
+                if let Some(t) = c.temps.get_mut(*i) {
+                    *t = now;
+                }
+            }
+        }
         c.load = read("/proc/loadavg").and_then(|s| {
             let v: Vec<f32> = s.split(' ').take(3).filter_map(|x| x.parse().ok()).collect();
             v.try_into().ok()
@@ -345,6 +360,10 @@ impl Linux {
 }
 
 impl Collector for Linux {
+    fn watch_cores(&mut self, on: bool) {
+        self.watch_cores = on;
+    }
+
     fn sample(&mut self) -> Snapshot {
         self.round += 1;
         let now = Instant::now();
@@ -476,6 +495,30 @@ fn modules(text: &str) -> Mem {
     }
     m.slots = (slots > 0).then_some((used, slots));
     m
+}
+
+/// The sensors of single cores, each with the logical processors that run on its core. Only
+/// Intel's have them.
+fn core_sensors(sensors: &Path, cpus: &Path) -> Vec<(PathBuf, Vec<usize>)> {
+    let mut out = Vec::new();
+    for chip in list(sensors).filter(|p| read(p.join("name")).as_deref() == Some("coretemp")) {
+        let labels: Vec<(String, PathBuf)> = list(&chip)
+            .filter_map(|p| Some((read(&p).filter(|_| file_name(&p).ends_with("_label"))?, p)))
+            .collect();
+        let Some(package) = labels.iter().find_map(|l| l.0.strip_prefix("Package id ")) else { continue };
+        for (label, path) in &labels {
+            let Some(core) = label.strip_prefix("Core ") else { continue };
+            let runs_there = |i: &usize| {
+                let is = |file: &str, v: &str| read(cpus.join(format!("cpu{i}/topology/{file}"))).as_deref() == Some(v);
+                is("core_id", core) && is("physical_package_id", package)
+            };
+            let on: Vec<usize> = (0..).take_while(|i| cpus.join(format!("cpu{i}")).exists()).filter(runs_there).collect();
+            if !on.is_empty() {
+                out.push((chip.join(file_name(path).replace("_label", "_input")), on));
+            }
+        }
+    }
+    out
 }
 
 fn cpu_temp_path() -> Option<PathBuf> {
@@ -645,6 +688,35 @@ mod tests {
     }
 
     #[test]
+    fn each_logical_processor_finds_the_sensor_of_its_own_core() {
+        let root = std::env::temp_dir().join(format!("taskwinlu-sensors-{}", std::process::id()));
+        let put = |p: &str, text: &str| {
+            let f = root.join(p);
+            std::fs::create_dir_all(f.parent().unwrap()).unwrap();
+            std::fs::write(f, text).unwrap();
+        };
+        // Two sockets. Core numbers have gaps, and both sockets count from 0.
+        for (chip, package) in [("hwmon3", 0), ("hwmon7", 1)] {
+            put(&format!("hwmon/{chip}/name"), "coretemp\n");
+            put(&format!("hwmon/{chip}/temp1_label"), &format!("Package id {package}\n"));
+            for (i, core) in [(2, 0), (6, 4)] {
+                put(&format!("hwmon/{chip}/temp{i}_label"), &format!("Core {core}\n"));
+            }
+        }
+        put("hwmon/hwmon1/name", "nvme\n");
+        for (cpu, core, package) in [(0, 0, 0), (1, 0, 0), (2, 4, 0), (3, 4, 1), (4, 9, 0)] {
+            put(&format!("cpu/cpu{cpu}/topology/core_id"), &format!("{core}\n"));
+            put(&format!("cpu/cpu{cpu}/topology/physical_package_id"), &format!("{package}\n"));
+        }
+        let mut found = core_sensors(&root.join("hwmon"), &root.join("cpu"));
+        found.sort();
+        let want = [("hwmon3/temp2_input", vec![0, 1]), ("hwmon3/temp6_input", vec![2]), ("hwmon7/temp6_input", vec![3])];
+        assert_eq!(found, want.map(|(p, cpus)| (root.join("hwmon").join(p), cpus)));
+        assert!(core_sensors(&root.join("none"), &root.join("cpu")).is_empty());
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
     fn only_people_count_as_signed_in() {
         let block = |id: &str, rest: &str| format!("Id={id}\nUser=1000\nName=ada\nRemote=no\n{rest}\n");
         let text = [
@@ -687,5 +759,12 @@ mod tests {
         assert!(s.cpu.usage > 0.0 && s.cpu.cores.len() == s.cpu.logical as usize);
         assert!(s.mem.total > s.mem.used && s.mem.used > 0);
         assert!(s.procs.iter().any(|p| p.pid == 1));
+
+        assert!(s.cpu.temps.is_empty(), "nobody looks at the cores");
+        c.watch_cores(true);
+        let temps = c.sample().cpu.temps;
+        // A virtual machine and most processors of AMD have no sensors for single cores.
+        assert_eq!(temps.len(), if c.core_temps.is_empty() { 0 } else { s.cpu.cores.len() });
+        assert!(temps.iter().flatten().all(|t| (1.0..130.0).contains(t)), "{temps:?}");
     }
 }

@@ -1,6 +1,7 @@
 //! Process control, systemd services and autostart entries.
 
 use super::desktop::parse_entry;
+use super::icon::icon_key;
 use super::{file_name, list, pids, read, stat_of};
 use crate::platform::Control;
 use crate::telemetry::model::*;
@@ -131,14 +132,20 @@ impl Control for LinuxControl {
 
     fn startup_items(&self) -> Result<Vec<StartupItem>, String> {
         let mut items = autostart(&user_autostart().ok_or("no home directory")?, Path::new(SYSTEM_AUTOSTART));
-        for (id, state) in unit_files(true).unwrap_or_default() {
-            if matches!(state.as_str(), "enabled" | "disabled") && !id.contains('@') {
+        let mut units = unit_files(true).unwrap_or_default();
+        units.retain(|(id, state)| matches!(state.as_str(), "enabled" | "disabled") && !id.contains('@'));
+        if !units.is_empty() {
+            let ids: Vec<&str> = units.iter().map(|u| u.0.as_str()).collect();
+            let text = systemctl_out(true, &[&["show", "-p", "Id,Description"], &ids[..]].concat()).unwrap_or_default();
+            let names = unit_names(&text);
+            for (id, state) in &units {
                 items.push(StartupItem {
-                    name: id.trim_end_matches(".service").into(),
+                    icon: String::new(),
+                    name: names.get(id.as_str()).copied().unwrap_or(id.trim_end_matches(".service")).into(),
                     command: id.clone(),
                     source: StartupSource::UserUnit,
                     enabled: state == "enabled",
-                    id,
+                    id: id.clone(),
                 });
             }
         }
@@ -366,6 +373,18 @@ fn parse_units(text: &str, user: bool) -> Vec<Service> {
         .collect()
 }
 
+/// What units call themselves, by their IDs.
+fn unit_names(text: &str) -> HashMap<&str, &str> {
+    text.split("\n\n")
+        .filter_map(|block| {
+            let f: HashMap<&str, &str> = block.lines().filter_map(|l| l.split_once('=')).collect();
+            let (id, name) = (*f.get("Id")?, f.get("Description")?.trim());
+            let name = name.strip_prefix("Service for snap application ").unwrap_or(name);
+            (!name.is_empty() && name != id).then_some((id, name))
+        })
+        .collect()
+}
+
 // ---- autostart -----------------------------------------------------------------------
 
 fn user_autostart() -> Option<PathBuf> {
@@ -401,10 +420,12 @@ fn autostart(user: &Path, system: &Path) -> Vec<StartupItem> {
             if !shown_here(&e) {
                 continue;
             }
+            let command = e.get("Exec").copied().unwrap_or_default();
             let item = StartupItem {
+                icon: e.get("Icon").map_or_else(|| icon_key(command), |i| (*i).into()),
                 id: path.to_string_lossy().into_owned(),
                 name: e.get("Name").map_or_else(|| key.trim_end_matches(".desktop").into(), |n| (*n).into()),
-                command: e.get("Exec").copied().unwrap_or_default().into(),
+                command: command.into(),
                 source,
                 enabled,
             };
@@ -543,6 +564,23 @@ mod tests {
         }
         let init = ProcRef { pid: 1, start: stat_of(1).unwrap().start, name: "init".into() };
         assert_eq!(LinuxControl.run(&Action::Resume(init)), Err(ActionError::NeedsAdmin));
+    }
+
+    #[test]
+    fn a_service_goes_by_its_description() {
+        let block = |id: &str, text: &str| format!("Id={id}.service\nDescription={text}\n");
+        let text = [
+            block("pipewire", "PipeWire Multimedia Service"),
+            block("snap.a.b", "Service for snap application a.b"),
+            block("bare", "bare.service"),
+            block("quiet", ""),
+        ];
+        let text = text.join("\n");
+        let names = unit_names(&text);
+        let of = |id: &str| names.get(id).copied();
+        assert_eq!(of("pipewire.service"), Some("PipeWire Multimedia Service"));
+        assert_eq!(of("snap.a.b.service"), Some("a.b"), "all snaps start with the same words");
+        assert_eq!((of("bare.service"), of("quiet.service"), of("none.service")), (None, None, None));
     }
 
     #[test]

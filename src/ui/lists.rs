@@ -3,7 +3,6 @@
 use super::icons::{self, Icon};
 use super::theme::{CELL, EDGE, INSET, Palette};
 use super::{State, format as f, theme, widgets};
-use crate::platform;
 use crate::telemetry::engine::Job;
 use crate::telemetry::model::*;
 use eframe::egui::{self, Align, Align2, RichText, Sense, Stroke, Ui, vec2};
@@ -85,17 +84,15 @@ fn pad(column: usize) -> f32 {
     if column == 0 { EDGE } else { INSET }
 }
 
-/// A column that follows the width of the window.
+/// A column that follows the width of the window. Several of them share it.
 fn rest() -> Column {
-    Column::remainder().at_least(120.0).resizable(false)
+    Column::remainder().at_least(150.0).resizable(false)
 }
 
 fn text(ui: &mut Ui, s: &str, color: egui::Color32) {
     ui.add_space(pad(1));
-    let r = ui.add(egui::Label::new(RichText::new(s).size(CELL).color(color)).truncate());
-    if s.len() > 24 {
-        r.on_hover_text(s);
-    }
+    let room = vec2((ui.available_width() - pad(1)).max(0.0), ui.available_height());
+    ui.allocate_ui(room, |ui| ui.add(egui::Label::new(RichText::new(s).size(CELL).color(color)).truncate()));
 }
 
 pub fn startup(ui: &mut Ui, p: &Palette, st: &mut State) {
@@ -110,11 +107,11 @@ pub fn startup(ui: &mut Ui, p: &Palette, st: &mut State) {
     let hover = st.lists.hover.take();
     ui.scope(|ui| {
         let cols = vec![
-            Column::initial(250.0).at_least(120.0),
             rest(),
+            rest(),
+            Column::initial(124.0),
+            Column::initial(76.0),
             Column::initial(136.0),
-            Column::initial(84.0),
-            Column::initial(148.0),
         ];
         table(ui, "startup", &["Name", "Command", "Type", "Scope", "Status"], cols, p).body(|body| {
             body.rows(36.0, list.len(), |mut row| {
@@ -124,8 +121,11 @@ pub fn startup(ui: &mut Ui, p: &Palette, st: &mut State) {
                     widgets::row_back(ui, page, widgets::row_veil(p, false, hover == Some(at)));
                     ui.add_space(pad(0));
                     let (at, _) = ui.allocate_exact_size(vec2(16.0, 16.0), Sense::hover());
-                    if !st.thumbs.paint(ui, at, &platform::icon_key(&i.command).into(), 1.0) {
-                        icons::paint(ui.painter(), at, Icon::Program, p.accent);
+                    if !st.thumbs.paint(ui, at, &i.icon.as_str().into(), 1.0) {
+                        // The same signs as in the list of processes.
+                        let service = i.source == StartupSource::UserUnit;
+                        let (icon, color) = if service { (Icon::Settings, p.muted) } else { (Icon::Program, p.accent) };
+                        icons::paint(ui.painter(), at, icon, color);
                     }
                     text(ui, &i.name, p.text);
                 });
@@ -181,7 +181,7 @@ pub fn services(ui: &mut Ui, p: &Palette, st: &mut State) {
     }
     ui.scope(|ui| {
         let cols = vec![
-            Column::initial(260.0).at_least(150.0),
+            rest(),
             rest(),
             Column::initial(80.0),
             Column::initial(108.0),

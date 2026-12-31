@@ -1,6 +1,6 @@
 //! Settings page.
 
-use super::theme::{ACCENTS, BODY, EDGE, PAD, Palette, ROUND, strong};
+use super::theme::{ACCENTS, BODY, EDGE, PAD, Palette, strong};
 use super::{Dialog, State, format as f, native_wayland, scroll, widgets};
 use crate::config::Theme;
 use crate::platform::{self, SHORTCUT, SHORTCUT_NOTE, Shortcut};
@@ -37,9 +37,7 @@ fn group(ui: &mut Ui, p: &Palette, title: &str, body: impl FnOnce(&mut Ui)) {
     ui.add_space(EDGE);
     ui.label(RichText::new(title).font(strong(BODY)).color(p.text));
     ui.add_space(2.0);
-    let frame = egui::Frame::new().fill(p.raised.gamma_multiply(0.6)).stroke(Stroke::new(1.0, p.border.gamma_multiply(0.7))).corner_radius(ROUND);
-    frame.inner_margin(egui::Margin::symmetric(16, 0)).show(ui, |ui| {
-        ui.set_min_width(ui.available_width());
+    widgets::card(ui, egui::Margin::symmetric(16, 0), p, |ui| {
         ui.spacing_mut().item_spacing.y = 0.0;
         body(ui);
     });

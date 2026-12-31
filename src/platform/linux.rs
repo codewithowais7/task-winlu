@@ -13,7 +13,7 @@ mod web;
 
 pub use end::watch_end;
 pub use first::first_copy;
-pub use icon::{icon, icon_key};
+pub use icon::icon;
 pub use shortcut::{SHORTCUT, SHORTCUT_NOTE, installed, set_shortcut, shortcut};
 pub use web::{fetch, open_page};
 

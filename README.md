@@ -75,6 +75,19 @@ cargo run --release
 
 To check, test, build `dist/linux/taskdeck` and add it to your app menu, run `scripts/build-linux.sh --install`.
 
+### Package
+
+To make a package for the whole computer instead, and to install it:
+
+```sh
+scripts/build-linux.sh --deb
+sudo apt install ./dist/linux/taskdeck_0.1.0_amd64.deb
+```
+
+`sudo apt remove taskdeck` removes it again. A package works on the Ubuntu it was built on and on newer ones. CI builds one for Ubuntu 22.04 and newer.
+
+If you used `--install` before, run `scripts/install-linux.sh --remove` first. The app menu would keep opening that copy.
+
 ## Commands
 
 The `cargo` commands are the same on both systems.
@@ -84,8 +97,10 @@ The `cargo` commands are the same on both systems.
 | `cargo run --release` | Build and open the app |
 | `cargo test` | Run the tests |
 | `cargo clippy --all-targets -- -D warnings` | Run the linter |
-| `scripts/build-linux.sh [--install]` | Linux: check, test, build, and optionally install |
+| `scripts/build-linux.sh [--install \| --deb]` | Linux: check, test, build, and optionally install or make a package |
 | `scripts/install-linux.sh [--remove]` | Linux: install the built app for the current user, or remove it |
+| `scripts/package-linux.sh` | Linux: make a `.deb` package of the built app |
+| `scripts/test-package.sh <file>` | Linux: install, open and remove a package, in a clean container |
 | `scripts\build-windows.ps1` | Windows: check, test, build |
 
 ## Environment variables
@@ -128,6 +143,7 @@ The Windows program is 7.3 MB. After the window has been open once, the graphics
 - **Per-process disk on Windows** includes all reads and writes, such as pipes, because Windows does not separate them.
 - **Program icons on Linux** come from the PNG files of the icon theme. A program that ships only an SVG icon gets a plain symbol.
 - **The new design on Ubuntu** was checked on Ubuntu 26.04 with GNOME 50 on Wayland: every page in a virtual machine with simulated mouse and touchpad input, and scrolling in the Processes page on one laptop with a real touchpad and a 165 Hz screen.
+- **Ubuntu 22.04 and 24.04:** CI installs the package there and opens the window, in containers. Nobody has tried the pages by hand on them yet.
 - **Less motion:** the app leaves out its movements when "Animation effects" is off in the Windows settings, or when a Linux desktop asks for it, such as with "Reduced Motion" in the accessibility settings of GNOME. A change counts once you come back to the window. Lists still follow your fingers and run out after a flick. On Windows this is covered by unit tests only.
 - **Intel GPUs on Linux** do not report utilization to normal users.
 - **Always on top** is not possible for a program on Wayland. Use the window's title bar menu.
@@ -139,7 +155,7 @@ The Windows program is 7.3 MB. After the window has been open once, the graphics
 src/platform/    system calls, behind the traits in mod.rs (linux/ and windows/)
 src/telemetry/   data model, 24-hour history, background threads
 src/ui/          the pages
-scripts/         build and install scripts
+scripts/         build, package and install scripts
 packaging/       app icons, typeface and the Linux app menu entry
 .github/         CI and issue templates
 ```
@@ -156,7 +172,8 @@ Settings are in `~/.config/taskdeck` or `%APPDATA%\Taskdeck\config`. History is 
 - [x] Check the new design on an Ubuntu 26.04 desktop in a virtual machine
 - [x] Try it on a real Ubuntu computer with a touchpad
 - [x] Less motion on Linux when the desktop asks for it
-- [ ] Planned: `.deb` package and Windows installer
+- [x] `.deb` package for Ubuntu
+- [ ] Planned: Windows installer
 - [ ] Planned: lower memory use while the window is open
 
 ## Contributing

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Checks, tests and builds Taskdeck. Usage: scripts/build-linux.sh [--install]
+# Checks, tests and builds Taskdeck. Usage: scripts/build-linux.sh [--install | --deb]
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -17,3 +17,4 @@ mkdir -p dist/linux
 install -m755 "$bin" dist/linux/taskdeck
 echo "Built dist/linux/taskdeck ($(du -h dist/linux/taskdeck | cut -f1))"
 if [[ "${1:-}" == "--install" ]]; then scripts/install-linux.sh; fi
+if [[ "${1:-}" == "--deb" ]]; then scripts/package-linux.sh; fi

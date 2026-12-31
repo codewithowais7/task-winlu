@@ -52,14 +52,24 @@ pub fn rate(v: f32) -> String {
 
 /// Bytes per second as network speed.
 pub fn bits(v: f32) -> String {
-    let (mut v, mut i) = (f64::from(v) * 8.0 / 1000.0, 0);
+    both_bits(v, v).1
+}
+
+/// Two network speeds. The unit fits the faster one and stands only after the second.
+pub fn both_bits(a: f32, b: f32) -> (String, String) {
+    let kilo = |v: f32| f64::from(v) * 8.0 / 1000.0;
+    let (mut by, mut i) = (1.0, 0);
     let units = ["Kbps", "Mbps", "Gbps"];
-    while v >= 999.5 && i + 1 < units.len() {
-        v /= 1000.0;
+    while kilo(a.max(b)) / by >= 999.5 && i + 1 < units.len() {
+        by *= 1000.0;
         i += 1;
     }
-    let digits = usize::from(v < 99.95 && v > 0.0);
-    format!("{v:.digits$} {}", units[i])
+    let number = |v: f32| {
+        let v = kilo(v) / by;
+        let digits = usize::from(v < 99.95 && v > 0.0);
+        format!("{v:.digits$}")
+    };
+    (number(a), format!("{} {}", number(b), units[i]))
 }
 
 pub fn pct(v: f32) -> String {

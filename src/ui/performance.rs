@@ -163,11 +163,12 @@ fn memory(s: &Snapshot) -> Panel {
         charts.push(one("Swap", "swap".into()));
     }
     let kind = [m.kind.clone(), m.form.clone()].into_iter().flatten().collect::<Vec<_>>().join(" ");
+    let (used, of) = f::part_of(&f::bytes(m.used), &f::bytes(m.total));
     Panel {
         id: "mem".into(),
         title: "Memory".into(),
         subtitle: format!("{} {kind}", f::bytes(m.total)),
-        value: format!("{} / {}  {:.0}%", f::bytes(m.used), f::bytes(m.total), m.percent()),
+        value: format!("{used}{of}  {:.0}%", m.percent()),
         spark: "mem".into(),
         spark_max: Some(100.0),
         charts,
@@ -221,11 +222,12 @@ fn disk(d: &Disk) -> Panel {
 
 fn net(n: &Net) -> Panel {
     let key = |k: &str| format!("net/{}/{k}", n.id);
+    let (down, up) = f::both_bits(n.rx, n.tx);
     Panel {
         id: format!("net/{}", n.id),
         title: n.kind.into(),
         subtitle: n.name.clone(),
-        value: if n.up { format!("\u{2193} {}  \u{2191} {}", f::bits(n.rx), f::bits(n.tx)) } else { "Not connected".into() },
+        value: if n.up { format!("\u{2193} {down}  \u{2191} {up}") } else { "Not connected".into() },
         spark: key("rx"),
         spark_max: None,
         charts: vec![pair("Throughput", (key("rx"), "Receive"), (key("tx"), "Send"), Scale::Bits)],
@@ -745,6 +747,17 @@ mod tests {
         for m in marks {
             assert!(f::clock(m.value).ends_with(":00:00"), "{}", f::clock(m.value));
         }
+    }
+
+    #[test]
+    fn a_unit_stands_only_once_in_the_narrow_list() {
+        let mem = Mem { total: 16 << 30, used: 8 << 30, ..Mem::default() };
+        assert_eq!(memory(&Snapshot { mem, ..Snapshot::default() }).value, "8.0 / 16.0 GB  50%");
+        // In kilobits per second.
+        let value = |rx: f32, tx: f32| net(&Net { up: true, rx: rx * 125.0, tx: tx * 125.0, ..Net::default() }).value;
+        assert_eq!(value(175.0, 259.0), "\u{2193} 175  \u{2191} 259 Kbps");
+        assert_eq!(value(250e3, 500.0), "\u{2193} 250  \u{2191} 0.5 Mbps", "the unit of the faster one");
+        assert_eq!(value(0.0, 0.0), "\u{2193} 0  \u{2191} 0 Kbps");
     }
 
     #[test]

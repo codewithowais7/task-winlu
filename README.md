@@ -27,6 +27,7 @@ See the [roadmap](#roadmap) for what is planned.
 ## Better than the built-in tools
 
 - **Colour only means load.** The window is grey. A part of the computer turns pale yellow, amber and then red as it gets busier, so the cause of a slow computer stands out.
+- **Lists stretch like a rubber band** when you scroll past their end, with a touchpad and with a mouse wheel, and spring back.
 - **"What caused that spike?"** Hover a CPU, memory or disk chart, even hours later, to see the busiest programs at that moment.
 - **24 hours of history** that survives a restart. Periods when Taskdeck was not running stay visibly empty.
 - **It cannot kill the wrong process.** Processes are identified by ID and start time, so a reused ID is refused.
@@ -126,7 +127,8 @@ The Windows program is 7.3 MB. After the window has been open once, the graphics
 - **Per-process network** counts TCP only. Windows shows it to administrators only; Linux shows other users' processes to root only.
 - **Per-process disk on Windows** includes all reads and writes, such as pipes, because Windows does not separate them.
 - **Program icons on Linux** come from the PNG files of the icon theme. A program that ships only an SVG icon gets a plain symbol.
-- **The new design on Ubuntu** passes the linter from Windows, but has not been looked at on a real Ubuntu desktop yet.
+- **The new design on Ubuntu** passes the linter from Windows, but has not been looked at on a real Ubuntu desktop yet. That includes the stretching lists.
+- **Less motion on Windows:** the app leaves out its movements when "Animation effects" is off in the Windows settings. This is covered by a unit test only.
 - **Intel GPUs on Linux** do not report utilization to normal users.
 - **Always on top** is not possible for a program on Wayland. Use the window's title bar menu.
 - **The tray on GNOME** needs the AppIndicator extension, which Ubuntu includes.
@@ -161,4 +163,4 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) and the [Code of Conduct](CODE_OF_CONDUCT
 
 ## License
 
-[MIT](LICENSE), © 2026 Mohammad Owais. The app includes the [Barlow](https://github.com/jpt/barlow) typeface under the [SIL Open Font License](packaging/fonts/OFL.txt).
+[MIT](LICENSE), © 2026 Mohammad Owais. The app includes the [Inter](https://github.com/rsms/inter) typeface under the [SIL Open Font License](packaging/fonts/OFL.txt).

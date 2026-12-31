@@ -21,3 +21,27 @@ jobs:
         with:
           name: taskdeck-${{ matrix.target }}
           path: target/${{ matrix.target }}/release/${{ matrix.file }}
+      - if: runner.os == 'Linux'
+        run: |
+          install -Dm755 target/${{ matrix.target }}/release/${{ matrix.file }} dist/linux/taskdeck
+          scripts/package-linux.sh
+      - if: runner.os == 'Linux'
+        uses: actions/upload-artifact@v4
+        with:
+          name: taskdeck-deb
+          path: dist/linux/*.deb
+  # A clean system shows whether the package brings everything the app needs.
+  package:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        ubuntu: ["22.04", "24.04", "26.04"]
+    runs-on: ubuntu-latest
+    container: ubuntu:${{ matrix.ubuntu }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: taskdeck-deb
+      - run: scripts/test-package.sh taskdeck_*.deb

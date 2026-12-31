@@ -68,7 +68,7 @@ Settings are in `~/.config/taskdeck` or `%APPDATA%\Taskdeck\config`. History is 
 - **Per-process disk on Windows** includes all reads and writes, such as pipes, because Windows does not separate them.
 - **Intel GPUs on Linux** do not report utilization to normal users.
 - **Program icons on Linux** come from the PNG files of the icon theme. A program that ships only an SVG icon gets a plain symbol.
-- **On Wayland** a program cannot keep its window on top, and it cannot bring it to the front. Use the menu of the title bar for the first. When you open Taskdeck again while it is behind other windows, GNOME shows the notice "Taskdeck is ready". Click on it.
+- **On Wayland** a program cannot keep its window on top, and it cannot bring it to the front. Use the menu of the title bar for the first. When you open Taskdeck again while it is minimized or behind other windows, GNOME shows the notice "Taskdeck is ready". Click on it.
 - **The tray on GNOME** needs the AppIndicator extension, which Ubuntu includes.
 - **Less motion:** Taskdeck leaves out its movements when "Animation effects" is off in the Windows settings, or when a Linux desktop asks for it, such as with "Reduced Motion" in the accessibility settings of GNOME. A change counts once you come back to the window. Lists still follow your fingers and run out after a flick. On Windows this is covered by automatic tests only.
 

@@ -5,7 +5,8 @@
 //! Here each event gets the kind it most likely has.
 //!
 //! Wayland says at least when fingers start and stop to scroll. On the other hand it leaves it to
-//! the programs to let a list run out after a flick, which Windows and macOS do by themselves.
+//! the programs to let a list run out after a flick, which Windows and macOS do by themselves, and
+//! to fit the events of the touchpad to the frames of the screen.
 
 use eframe::egui::containers::scroll_area::ScrollAreaOutput;
 use eframe::egui::{Context, Event, Modifiers, MouseWheelSource, MouseWheelUnit, Pos2, RawInput, TouchPhase, Ui, Vec2};
@@ -25,18 +26,29 @@ const FADED: f32 = 0.65;
 const PULL: f32 = 0.3;
 /// Fingers that leave faster than this, in points per second, let the list run on.
 const FLICK: f32 = 120.0;
-/// Time constant of the speed of a list that runs on, in seconds.
-const RUN_OUT: f32 = 0.325;
-/// Below this speed it stands still.
-const STILL: f32 = 8.0;
+/// Time constant of the speed of a list that runs on, in seconds. Lists on iOS have the same.
+const RUN_OUT: f32 = 0.5;
+/// Below this speed it stands still. Slower, single pixels would tick.
+const STILL: f32 = 20.0;
+/// Time between two events of a touchpad in seconds, until the real one is known.
+const BEAT: f64 = 0.008;
+/// Fingers that are silent for this long are resting. Before that they may have left: some
+/// touchpads need 41 ms to notice.
+const SILENT: f64 = 0.05;
+/// Time constant, in seconds, in which a list gets to where the fingers are.
+const CATCH_UP: f32 = 0.012;
 
-#[derive(Default)]
 pub struct Wheel {
     /// When something scrolled and how far, for the last three slices.
     steps: VecDeque<(f64, Vec2)>,
     fading: bool,
+    /// When the last event came, and how much time usually lies between two of them.
+    last: f64,
+    beat: f64,
     /// Between the first and the last event of fingers. Only Wayland tells.
     touch: bool,
+    /// How far the list is ahead of the events of these fingers.
+    ahead: Vec2,
     run: Option<Run>,
 }
 
@@ -47,43 +59,124 @@ struct Run {
     pointer: Option<Pos2>,
 }
 
+impl Default for Wheel {
+    fn default() -> Self {
+        Self { steps: VecDeque::new(), fading: false, last: 0.0, beat: BEAT, touch: false, ahead: Vec2::ZERO, run: None }
+    }
+}
+
 impl Wheel {
     /// Says for every wheel event whether something still pulls or the movement only runs out.
     pub fn name(&mut self, ctx: &Context, input: &mut RawInput) {
-        let now = input.time.unwrap_or_else(|| ctx.input(|i| i.time));
+        let before = ctx.input(|i| i.time);
+        let now = input.time.unwrap_or(before);
         self.run_on(now, &mut input.events);
+        let ends = |phase: &TouchPhase| matches!(phase, TouchPhase::End | TouchPhase::Cancel);
+        let mut left = input.events.iter().filter(|e| matches!(e, Event::MouseWheel { phase, .. } if !ends(phase))).count();
+        let gap = (now - self.last) / left as f64;
+        if self.touch && (0.003..0.02).contains(&gap) {
+            self.beat += (gap - self.beat) * (0.05 * left as f64).min(1.0);
+        }
+        let mut way = Vec2::ZERO;
         for e in &mut input.events {
-            let Event::MouseWheel { delta, phase, source, modifiers, .. } = e else { continue };
+            let Event::MouseWheel { unit, delta, phase, source, modifiers } = e else { continue };
             if *source != MouseWheelSource::Unknown {
                 continue;
             }
-            if matches!(phase, TouchPhase::End | TouchPhase::Cancel) {
-                self.touch = false;
-                let speed = self.speed(now, ctx.input(|i| i.time)).filter(|_| *phase == TouchPhase::End && modifiers.is_none());
-                self.steps.clear();
-                if let Some(speed) = speed {
+            if ends(phase) {
+                let (step, speed) = self.follow(now, before, std::mem::take(&mut way));
+                if speed != Vec2::ZERO && *phase == TouchPhase::End && modifiers.is_none() {
                     // For egui the movement goes on.
-                    (*phase, *source) = (TouchPhase::Move, MouseWheelSource::Momentum);
+                    (*delta, *phase, *source) = (step, TouchPhase::Move, MouseWheelSource::Momentum);
                     self.run = Some(Run { speed, time: now, pointer: ctx.input(|i| i.pointer.latest_pos()) });
                 }
+                self.touch = false;
+                self.steps.clear();
                 continue;
             }
-            let kind = self.kind(now, *delta);
-            self.touch |= *phase == TouchPhase::Start;
-            *source = if self.touch { MouseWheelSource::Trackpad } else { kind };
+            // Only fingers on Wayland move by points. After a mouse wheel nobody says that they start.
+            let fingers = *unit == MouseWheelUnit::Point;
+            if fingers && (!self.touch || now - self.last >= RESTING) {
+                *phase = TouchPhase::Start;
+            }
+            if *phase == TouchPhase::Start || fingers != self.touch {
+                self.steps.clear();
+                (self.fading, self.ahead, self.run) = (false, Vec2::ZERO, None);
+            }
+            (self.touch, self.last) = (fingers, now);
+            if !fingers {
+                *source = self.kind(now, *delta);
+            } else {
+                *source = MouseWheelSource::Trackpad;
+                if modifiers.is_none() {
+                    self.track(now, before, left, *delta);
+                    way += std::mem::take(delta);
+                } else {
+                    // They zoom, for example. That stops with them.
+                    self.steps.clear();
+                    self.ahead = Vec2::ZERO;
+                }
+            }
+            left -= 1;
         }
+        if self.touch {
+            let (delta, _) = self.follow(now, before, way);
+            if delta != Vec2::ZERO {
+                let (unit, phase, source, modifiers) = (MouseWheelUnit::Point, TouchPhase::Move, MouseWheelSource::Trackpad, Modifiers::NONE);
+                input.events.push(Event::MouseWheel { unit, delta, phase, source, modifiers });
+            }
+        }
+    }
+
+    /// Remembers a step of the fingers and when it most likely happened: the system only tells
+    /// that it was after the frame before. It is one of the `left` last events of this frame.
+    fn track(&mut self, now: f64, before: f64, left: usize, step: Vec2) {
+        let mut at = before.max(now - left as f64 * self.beat);
+        if let Some((t, s)) = self.steps.back() {
+            if s.dot(step) < 0.0 {
+                self.steps.clear();
+            } else {
+                at = at.max(t + self.beat);
+            }
+        }
+        self.steps.push_back((at.min(now), step));
+        self.steps.retain(|(t, _)| now - t < 3.0 * SLICE);
+    }
+
+    /// How far the list moves in this frame after the fingers moved by `way`, and how fast it is.
+    ///
+    /// Fingers and screen have their own beat: some frames get two events and some get none, and
+    /// the last event comes a while before the one that says that the fingers left. In between,
+    /// the list goes on at the speed of the fingers. Fingers that are slow or rest have no speed.
+    fn follow(&mut self, now: f64, before: f64, way: Vec2) -> (Vec2, Vec2) {
+        let speed = self.speed();
+        // A slow computer needs longer for a single frame. That is no rest.
+        let rest = now - self.last >= SILENT && self.last < before;
+        let (Some((first, _)), Some((last, _))) = (self.steps.front(), self.steps.back()) else { return (way, Vec2::ZERO) };
+        if rest || speed.length() < FLICK {
+            self.ahead = Vec2::ZERO;
+            return (way, Vec2::ZERO);
+        }
+        let (dt, silent) = ((now - before.max(*first)) as f32, now - last);
+        let slower = speed * (-silent.min(SILENT) as f32 / RUN_OUT).exp();
+        let usual = if silent < SILENT { slower * dt } else { Vec2::ZERO };
+        let exact = way + (speed - slower) * RUN_OUT - self.ahead;
+        let mut step = usual + (exact - usual) * (1.0 - (-dt / CATCH_UP).exp());
+        // A list that is too far ahead only gets slower. It never stops or turns round for that.
+        if step.dot(speed) < 0.5 * usual.dot(speed) {
+            step = usual * 0.5;
+        }
+        self.ahead += step - way;
+        (step, slower)
     }
 
     /// Single steps say little, because Windows joins some of them and not others. The speed over
     /// a short time is steady while fingers pull, and only falls once they are gone.
     fn kind(&mut self, now: f64, step: Vec2) -> MouseWheelSource {
         let along = |v: Vec2| v.x + v.y;
-        if let Some((t, s)) = self.steps.back() {
-            self.touch &= now - t < RESTING;
-            if now - t > PAUSE || along(*s) * along(step) < 0.0 {
-                self.steps.clear();
-                self.fading = false;
-            }
+        if self.steps.back().is_some_and(|(t, s)| now - t > PAUSE || along(*s) * along(step) < 0.0) {
+            self.steps.clear();
+            self.fading = false;
         }
         self.steps.push_back((now, step));
         self.steps.retain(|(t, _)| now - t < 3.0 * SLICE);
@@ -96,18 +189,16 @@ impl Wheel {
         if self.fading { MouseWheelSource::Momentum } else { MouseWheelSource::Trackpad }
     }
 
-    /// How fast the fingers were when they left. Nothing if they rested before, or were slow.
-    /// `before` is the time of the frame before this one.
-    fn speed(&self, now: f64, before: f64) -> Option<Vec2> {
-        let last = self.steps.back()?.0;
-        // A slow computer needs longer than a slice for a single frame. That is no rest.
-        let rested = now - last >= SLICE && last < before;
-        let recent = || self.steps.iter().filter(|(t, _)| last - t < 2.0 * SLICE);
+    /// How fast the fingers are.
+    fn speed(&self) -> Vec2 {
+        let Some((last, _)) = self.steps.back() else { return Vec2::ZERO };
+        let recent = self.steps.iter().rev().take_while(|(t, _)| last - t <= SLICE).count().max(2);
+        let mut steps = self.steps.iter().rev().take(recent).rev();
         // The way of the first step was covered before its time.
-        let first = recent().next()?.0;
-        let way = recent().filter(|(t, _)| *t > first).fold(Vec2::ZERO, |sum, (_, s)| sum + *s);
-        let speed = way / (last - first).max(0.001) as f32;
-        (!rested && speed.length() > FLICK).then_some(speed)
+        let Some((first, _)) = steps.next() else { return Vec2::ZERO };
+        let shortest = steps.len() as f64 * self.beat / 2.0;
+        let way = steps.fold(Vec2::ZERO, |sum, (_, s)| sum + *s);
+        if way == Vec2::ZERO { way } else { way / (last - first).max(shortest) as f32 }
     }
 
     /// Adds the next step of a list that runs on. Anything else that the user does ends it.
@@ -332,10 +423,32 @@ mod tests {
         fn at(y: f32) -> Self {
             let mut pad = Self::default();
             pad.wait(4);
-            pad.pull(-20.0, (y / 20.0) as usize);
-            pad.wait(5);
-            assert_eq!(pad.leave(), y);
+            pad.pulled = Some(y);
+            assert_eq!(pad.wait(2), [y, y]);
             pad
+        }
+        /// Fingers with their own beat on a screen that draws `hz` times per second. `steps` have
+        /// a time in ms, and with the last one the fingers leave. Returns the time of every frame
+        /// and how far the list moved in it, until 100 ms after that.
+        fn play(&mut self, hz: f64, steps: &[(f64, f32)]) -> Vec<(f64, f32)> {
+            let (mut next, mut y, mut way) = (0, self.wait(1)[0], vec![]);
+            let from = self.time + 0.003;
+            loop {
+                self.time += 1.0 / hz;
+                let ms = (self.time - from) * 1000.0;
+                let mut events = vec![];
+                while next < steps.len() && steps[next].0 <= ms {
+                    let phase = if next == 0 { TouchPhase::Start } else if next + 1 == steps.len() { TouchPhase::End } else { TouchPhase::Move };
+                    events.push(event(MouseWheelUnit::Point, steps[next].1, phase));
+                    next += 1;
+                }
+                let to = frame(&self.ctx, &mut self.wheel, &mut self.pulled, self.time, events, true);
+                way.push((ms, to - y));
+                y = to;
+                if ms > steps[steps.len() - 1].0 + 100.0 {
+                    return way;
+                }
+            }
         }
     }
 
@@ -344,7 +457,8 @@ mod tests {
         let mut pad = Pad::at(20.0);
         pad.pull(20.0, 14);
         // They slow down before they rest, just like a movement that runs out by itself.
-        let held = (1..10).rev().map(|y| pad.fingers(TouchPhase::Move, y as f32)).last().unwrap();
+        (1..10).rev().for_each(|y| _ = pad.fingers(TouchPhase::Move, y as f32));
+        let held = pad.wait(4)[3];
         assert!(held < -10.0, "stretched {held}");
         assert!(pad.wait(40).iter().all(|y| *y == held), "stays while the fingers rest");
         // Nothing moves, so nothing has to be drawn.
@@ -352,6 +466,78 @@ mod tests {
         assert!(quiet > Some(Duration::from_millis(150)), "draws again after {quiet:?}");
         pad.leave();
         assert_eq!(pad.wait(90).last(), Some(&0.0), "springs back once they leave");
+    }
+
+    #[test]
+    fn a_list_moves_evenly_although_fingers_and_screen_have_their_own_beat() {
+        for beat in [7.0, 8.0, 11.0] {
+            for hz in [60.0, 120.0, 165.0] {
+                let last = 30.0 * beat;
+                let mut steps: Vec<(f64, f32)> = (0..=30).map(|i| (f64::from(i) * beat, -2.0 * beat as f32)).collect();
+                steps.push((last + beat, 0.0));
+                let mut pad = Pad::at(100.0);
+                pad.play(hz, &steps);
+                // By now it knows the touchpad.
+                pad.pulled = Some(100.0);
+                let way = pad.play(hz, &steps);
+                let even = 2000.0 / hz as f32;
+                // At first it has to find out where between two frames the events are.
+                let odd = way.iter().find(|(ms, y)| (30.0..last).contains(ms) && (y - even).abs() > even * if *ms < 120.0 { 0.5 } else { 0.2 });
+                assert_eq!(odd, None, "every frame moves by {even} with {beat} ms at {hz} Hz");
+            }
+        }
+    }
+
+    #[test]
+    fn a_list_does_not_stop_when_the_fingers_leave() {
+        // A real flick on a laptop with Ubuntu. The touchpad noticed only after 34 ms that the fingers were gone.
+        let flick = [
+            (0.0, -13.7), (6.8, -14.9), (13.8, -13.7), (20.6, -17.3), (27.3, -18.3), (34.4, -19.3), (41.0, -23.2), (48.1, -23.2),
+            (54.8, -23.1), (61.6, -22.1), (95.8, 0.0),
+        ];
+        for hz in [60.0, 165.0] {
+            let way = Pad::at(100.0).play(hz, &flick);
+            let end = way.last().unwrap().1;
+            assert!(end * hz as f32 > 2000.0, "runs on at {hz} Hz: {way:?}");
+            let slow = way.iter().find(|(ms, y)| *ms > 50.0 && *y < end * 0.8);
+            assert_eq!(slow, None, "never slower than afterwards at {hz} Hz: {way:?}");
+        }
+    }
+
+    #[test]
+    fn fingers_that_zoom_are_followed_exactly() {
+        let (ctx, mut wheel) = (Context::default(), Wheel::default());
+        for i in 0..20 {
+            let (unit, delta, modifiers) = (MouseWheelUnit::Point, vec2(0.0, 20.0), Modifiers::CTRL);
+            let phase = if i == 0 { TouchPhase::Start } else { TouchPhase::Move };
+            let events = vec![Event::MouseWheel { unit, delta, phase, source: MouseWheelSource::Unknown, modifiers }];
+            let mut input = RawInput { time: Some(1.0 + f64::from(i) / 60.0), events, ..Default::default() };
+            wheel.name(&ctx, &mut input);
+            let way = |e: &Event| if let Event::MouseWheel { delta, .. } = e { delta.y } else { 0.0 };
+            assert_eq!(input.events.iter().map(way).sum::<f32>(), 20.0, "in frame {i}");
+            ctx.run_ui(input, |_| {}).drop_without_applying_deltas();
+        }
+    }
+
+    #[test]
+    fn fingers_are_known_after_a_mouse_wheel_as_well() {
+        let mut pad = Pad::at(100.0);
+        pad.step(vec![event(MouseWheelUnit::Line, 1.0, TouchPhase::Move)]);
+        assert!(pad.wait(60)[59] < 100.0, "the wheel works");
+        pad.pulled = Some(100.0);
+        // winit now leaves out that the fingers start.
+        (0..14).for_each(|_| _ = pad.fingers(TouchPhase::Move, 20.0));
+        let held = pad.wait(4)[3];
+        assert!(held < -10.0, "stretched {held}");
+        assert!(pad.wait(30).iter().all(|y| *y == held), "stays while the fingers rest");
+        pad.leave();
+        assert_eq!(pad.wait(90).last(), Some(&0.0), "springs back once they leave");
+    }
+
+    #[test]
+    fn the_first_step_of_the_fingers_counts() {
+        let mut pad = Pad::at(100.0);
+        assert_eq!(pad.fingers(TouchPhase::Start, -5.0), 105.0);
     }
 
     #[test]

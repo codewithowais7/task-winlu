@@ -1,6 +1,6 @@
 # Security
 
-Only the latest version on the `main` branch gets fixes.
+Only the latest release gets fixes.
 
 ## Report a problem
 

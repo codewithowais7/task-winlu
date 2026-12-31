@@ -1,45 +1,109 @@
 # Taskdeck
 
-![Status: work in progress](https://img.shields.io/badge/status-work%20in%20progress-orange)
-![License: MIT](https://img.shields.io/badge/license-MIT-blue)
-![Rust 1.95+](https://img.shields.io/badge/rust-1.95%2B-brown)
+[![Checks](https://github.com/codewithowais7/taskdeck/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/codewithowais7/taskdeck/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
-A native task manager for Windows 10/11 and Ubuntu, written in Rust with egui. No browser engine and no made-up numbers: when the system does not report a value, you see "–".
+A task manager for Windows and Ubuntu that remembers the last 24 hours. It is a small native program, written in Rust. There is no browser engine in it, no account, and it sends nothing anywhere. When the system does not report a value, you see "–" and not a made-up number.
 
-## Features
+<picture>
+  <source media="(prefers-color-scheme: light)" srcset="docs/processes-light.png">
+  <img src="docs/processes-dark.png" alt="The list of processes. A terminal at work stands out in colour, everything else is grey.">
+</picture>
 
-"Done" means built and running on Ubuntu and on Windows 11. Windows 10 has not been tested yet.
+## Install
 
-| Page | Status | What you get |
-|---|---|---|
-| Processes | Done | Total CPU, memory, disk, network and GPU use above the columns, with the last minute as a strip. Real program icons, apps, tree or list view, search, sorting. End task, force kill, end tree, suspend, priority, CPU affinity, file location, properties |
-| Performance | Done | CPU (overall and per core), memory, disks, network and GPU, from 60 seconds to 24 hours. Zoom, pan, hover values, CSV/JSON export |
-| Startup apps | Done | Turn programs on or off without deleting their entry, with program icons |
-| Services | Done | Start, stop, restart, enable and disable (systemd or Windows services) |
-| Users | Done | Usage per signed-in user, expandable to processes |
-| Details | Done | Every process in one plain table, with export |
-| Settings | Done | Theme, accent colour, size, tray, history |
+Download the newest version from the [Releases page](https://github.com/codewithowais7/taskdeck/releases/latest). It is for computers with a 64-bit Intel or AMD processor.
 
-See the [roadmap](#roadmap) for what is planned.
+**Windows 11:** open `taskdeck_…_windows.exe`. There is nothing to install. The file is not signed, so Windows may warn at first: choose **More info**, then **Run anyway**.
 
-**Keys:** `Ctrl+F` search, `Del` end task, `Space` pause, `1`–`7` pages, arrows move, `Enter` properties, `Esc` back. In a chart: drag to move, `Ctrl`+wheel to zoom, double-click to reset.
+**Ubuntu 22.04 or newer:** open a terminal in the folder with the download and run
 
-## Better than the built-in tools
+```sh
+sudo apt install ./taskdeck_*_amd64.deb
+```
+
+Then open Taskdeck from the app menu. `sudo apt remove taskdeck` removes it again.
+
+On other systems, [build it yourself](#build-it-yourself).
+
+## What makes it different
 
 - **Colour only means load.** The window is grey. A part of the computer turns pale yellow, amber and then red as it gets busier, so the cause of a slow computer stands out.
 - **Lists stretch like a rubber band** when you scroll past their end, with a touchpad and with a mouse wheel, and spring back.
-- **"What caused that spike?"** Hover a CPU, memory or disk chart, even hours later, to see the busiest programs at that moment.
+- **"What caused that spike?"** Hover a CPU, memory or disk chart, even hours later, to see the busiest programs around that moment.
 - **24 hours of history** that survives a restart. Periods when Taskdeck was not running stay visibly empty.
 - **It cannot kill the wrong process.** Processes are identified by ID and start time, so a reused ID is refused.
 - **Admin rights for one action at a time.** You are asked (UAC or polkit) only when an action needs it. The app itself stays unprivileged.
 - **It lets a laptop GPU sleep** instead of waking it to measure it.
-- **The tray mode closes the window completely** and keeps recording with a fraction of the memory.
+- **The tray mode closes the window completely** and keeps recording. On Ubuntu that takes about 35 MB of memory.
 
-## Tech stack
+<picture>
+  <source media="(prefers-color-scheme: light)" srcset="docs/performance-light.png">
+  <img src="docs/performance-dark.png" alt="The processor over the last minute. The mouse points at a spike, and a list names the programs that were busy at that moment.">
+</picture>
 
-Rust (edition 2024), [egui/eframe](https://github.com/emilk/egui) with OpenGL, `egui_plot` for charts, `/proc`, `/sys` and systemd on Linux, the Win32 API through `windows-sys` on Windows, and NVML for NVIDIA GPUs.
+## Pages
 
-## Setup on Windows
+| Page | What you get |
+|---|---|
+| Processes | Total CPU, memory, disk, network and GPU use above the columns, with the last minute as a strip. Apps, tree or list view, search, sorting. End task, force kill, end tree, suspend, priority, CPU affinity, file location, properties |
+| Performance | CPU (overall and per core), memory, disks, network and GPU, from 60 seconds to 24 hours. Zoom, pan, hover values, CSV and JSON export |
+| Startup apps | Turn programs on or off without deleting their entry |
+| Services | Start, stop, restart, enable and disable (systemd or Windows services) |
+| Users | Usage per signed-in user, expandable to processes |
+| Details | Every process in one plain table, with export |
+| Settings | Theme, accent colour, size, tray, history |
+
+**Keys:** `Ctrl+F` search, `Del` end task, `Space` pause, `1`–`7` pages, arrows move, `Enter` properties, `Esc` back. In a chart: drag to move, `Ctrl`+wheel to zoom, double-click to reset.
+
+Settings are in `~/.config/taskdeck` or `%APPDATA%\Taskdeck\config`. History is in `~/.local/share/taskdeck` or `%LOCALAPPDATA%\Taskdeck\data`.
+
+## Limits
+
+- **Windows** was tested on one Windows 11 laptop with an Intel processor and an NVIDIA GPU, as a standard user and with administrator rights. A script has also used it on Windows Server 2025, with screens from 1366×768 to 1920×1080 and a display scaling of up to 175%. Not tested: Windows 10, other GPUs, several signed-in users, and whether the laptop's GPU really stays asleep.
+- **Ubuntu** was tested on the same laptop with Ubuntu 26.04 and GNOME 50 on Wayland. On 22.04 and 24.04, CI installs the package and opens the window, but nobody has tried the pages by hand there. Other desktops, such as KDE, and AMD GPUs are not tested.
+- **CPU temperature on Windows** is shown as "–". Windows has no reliable source for it without a driver.
+- **System processes on Windows** show "–" for user and path unless Taskdeck runs as administrator.
+- **Per-process network** counts TCP only. Windows shows it to administrators only; Linux shows other users' processes to root only.
+- **Per-process disk on Windows** includes all reads and writes, such as pipes, because Windows does not separate them.
+- **Intel GPUs on Linux** do not report utilization to normal users.
+- **Program icons on Linux** come from the PNG files of the icon theme. A program that ships only an SVG icon gets a plain symbol.
+- **On Wayland** a program cannot keep its window on top, and it cannot bring it to the front. Use the menu of the title bar for the first. When you open Taskdeck again while it is minimized or behind other windows, GNOME shows the notice "Taskdeck is ready". Click on it.
+- **The tray on GNOME** needs the AppIndicator extension, which Ubuntu includes.
+- **Less motion:** Taskdeck leaves out its movements when "Animation effects" is off in the Windows settings, or when a Linux desktop asks for it, such as with "Reduced Motion" in the accessibility settings of GNOME. A change counts once you come back to the window. Lists still follow your fingers and run out after a flick.
+
+## Measured
+
+### Ubuntu
+
+Ubuntu 26.04, GNOME 50 on Wayland with a virtual screen of 1440×900 at 165 Hz, Core i7-14650HX (24 threads), RTX 4060, about 525 processes, updating every second. Ranges are from two runs of 12 seconds per row.
+
+| | CPU, whole machine | CPU, one core | Private memory |
+|---|---|---|---|
+| Processes page open | 0.08% | 1.8–1.9% | 118 MB |
+| Performance page open | 0.07–0.08% | 1.8–2.0% | 69–70 MB |
+| Hidden in the tray | 0.02% | 0.4–0.5% | 35 MB |
+
+The program itself is about 15 MB.
+
+### Windows
+
+Windows 11 Home (build 26300), the same computer, about 325 processes, updating every second. Ranges are from several runs of 8 to 12 seconds per row.
+
+| | CPU, whole machine | CPU, one core | Private memory |
+|---|---|---|---|
+| Processes page open | 0.03–0.06% | 0.8–1.4% | 112–127 MB |
+| Performance page open | 0.03–0.07% | 0.6–1.8% | 113–127 MB |
+| Started in the tray, window never opened | 0.01% | 0.2% | 32 MB |
+| Hidden in the tray after the window was open | 0.00–0.01% | 0.0–0.3% | 94–131 MB |
+
+After the window has been open once, Windows keeps the graphics driver loaded, so the tray needs more memory from then on. The program itself is about 8 MB.
+
+## Build it yourself
+
+Taskdeck is written in Rust (1.95 or newer) with [egui](https://github.com/emilk/egui) and OpenGL. It reads `/proc`, `/sys` and systemd on Linux, the Win32 API on Windows, and NVML for NVIDIA GPUs.
+
+### Setup on Windows
 
 1. Install [Git](https://git-scm.com/download/win).
 2. Install [Build Tools for Visual Studio](https://visualstudio.microsoft.com/downloads/) with "Desktop development with C++".
@@ -58,7 +122,7 @@ To check, test and build `dist\windows\taskdeck.exe`, one file with nothing to i
 powershell -ExecutionPolicy Bypass -File scripts\build-windows.ps1
 ```
 
-## Setup on Ubuntu
+### Setup on Ubuntu
 
 ```sh
 sudo apt install build-essential pkg-config libxkbcommon-x11-0 libegl1 libwayland-client0 curl git
@@ -73,22 +137,9 @@ cd taskdeck
 cargo run --release
 ```
 
-To check, test, build `dist/linux/taskdeck` and add it to your app menu, run `scripts/build-linux.sh --install`.
+`scripts/build-linux.sh` checks, tests and builds `dist/linux/taskdeck`. With `--install` it also adds that to your app menu, and with `--deb` it makes a package for the whole computer. A package works on the Ubuntu it was built on and on newer ones. Use one of the two: with both, the app menu keeps opening the copy from `--install`, until `scripts/install-linux.sh --remove`.
 
-### Package
-
-To make a package for the whole computer instead, and to install it:
-
-```sh
-scripts/build-linux.sh --deb
-sudo apt install ./dist/linux/taskdeck_0.1.0_amd64.deb
-```
-
-`sudo apt remove taskdeck` removes it again. A package works on the Ubuntu it was built on and on newer ones. CI builds one for Ubuntu 22.04 and newer.
-
-If you used `--install` before, run `scripts/install-linux.sh --remove` first. The app menu would keep opening that copy.
-
-## Commands
+### Commands
 
 The `cargo` commands are the same on both systems.
 
@@ -102,84 +153,36 @@ The `cargo` commands are the same on both systems.
 | `scripts/package-linux.sh` | Linux: make a `.deb` package of the built app |
 | `scripts/test-package.sh <file>` | Linux: install, open and remove a package, in a clean container |
 | `scripts\build-windows.ps1` | Windows: check, test, build |
+| `scripts/licenses.py` | Linux: collect the licences of all libraries again, after a change of `Cargo.lock` |
 
-## Environment variables
+There are no environment variables, keys or accounts to set up.
 
-None. Taskdeck has no keys, accounts or servers, so there is no `.env` file to set up.
-
-## Measured
-
-### Ubuntu
-
-Ubuntu 26.04, GNOME on Wayland, Core i7-14650HX (24 threads), RTX 4060, about 500 processes, updating every second. Ranges are from two runs of 8 to 12 seconds per row, made before the redesign.
-
-| | CPU, whole machine | CPU, one core | Private memory |
-|---|---|---|---|
-| Processes page open | 0.16–0.44% | 4–11% | 141–194 MB |
-| Performance page open | 0.08–0.21% | 2–5% | 143–146 MB |
-| Hidden in the tray | 0.02% | 0.5% | 34–36 MB |
-
-The Linux program is 13.7 MB. **The 40 MB memory goal is met only in the tray.** With a window open, about 50 MB is allocated memory and about 90 MB is code from the graphics driver, which every OpenGL program loads.
-
-### Windows
-
-Windows 11 Home (build 26300), the same computer, about 325 processes, updating every second. Ranges are from several runs of 8 to 12 seconds per row.
-
-| | CPU, whole machine | CPU, one core | Private memory |
-|---|---|---|---|
-| Processes page open | 0.03–0.06% | 0.8–1.4% | 112–127 MB |
-| Performance page open | 0.03–0.07% | 0.6–1.8% | 113–127 MB |
-| Started in the tray, window never opened | 0.01% | 0.2% | 32 MB |
-| Hidden in the tray after the window was open | 0.00–0.01% | 0.0–0.3% | 94–131 MB |
-
-The Windows program is 7.3 MB. After the window has been open once, the graphics driver stays loaded, so **on Windows the 40 MB goal is met only until the window is first opened.**
-
-## Limits
-
-- **Windows status:** tested on one Windows 11 laptop with an Intel CPU and an NVIDIA GPU, as a standard user and with UAC. Not tested: Windows 10, AMD and Intel GPUs, Windows display scaling other than 100%, several signed-in users, and whether a laptop GPU stays asleep.
-- **CPU temperature on Windows** is shown as "–". Windows has no reliable source for it without a driver.
-- **System processes on Windows** show "–" for user and path unless Taskdeck runs as administrator.
-- **Per-process network** counts TCP only. Windows shows it to administrators only; Linux shows other users' processes to root only.
-- **Per-process disk on Windows** includes all reads and writes, such as pipes, because Windows does not separate them.
-- **Program icons on Linux** come from the PNG files of the icon theme. A program that ships only an SVG icon gets a plain symbol.
-- **The new design on Ubuntu** was checked on Ubuntu 26.04 with GNOME 50 on Wayland: every page in a virtual machine with simulated mouse and touchpad input, and scrolling in the Processes page on one laptop with a real touchpad and a 165 Hz screen.
-- **Ubuntu 22.04 and 24.04:** CI installs the package there and opens the window, in containers. Nobody has tried the pages by hand on them yet.
-- **Less motion:** the app leaves out its movements when "Animation effects" is off in the Windows settings, or when a Linux desktop asks for it, such as with "Reduced Motion" in the accessibility settings of GNOME. A change counts once you come back to the window. Lists still follow your fingers and run out after a flick. On Windows this is covered by unit tests only.
-- **Intel GPUs on Linux** do not report utilization to normal users.
-- **Always on top** is not possible for a program on Wayland. Use the window's title bar menu.
-- **The tray on GNOME** needs the AppIndicator extension, which Ubuntu includes.
-
-## Folder structure
+### Folder structure
 
 ```text
 src/platform/    system calls, behind the traits in mod.rs (linux/ and windows/)
 src/telemetry/   data model, 24-hour history, background threads
 src/ui/          the pages
-scripts/         build, package and install scripts
-packaging/       app icons, typeface and the Linux app menu entry
-.github/         CI and issue templates
+scripts/         build, package, install and release scripts
+packaging/       app icons, typeface, app menu entry, and the licences of the libraries
+docs/            the pictures on this page
+.github/         checks, releases and issue templates
 ```
 
 The UI only reads finished measurements, so a slow system call never freezes the window.
 
-Settings are in `~/.config/taskdeck` or `%APPDATA%\Taskdeck\config`. History is in `~/.local/share/taskdeck` or `%LOCALAPPDATA%\Taskdeck\data`. Nothing is sent anywhere.
-
 ## Roadmap
 
-- [x] Test and fix on a real Windows 11 computer
-- [ ] Planned: test on Windows 10
-- [x] Icon inside the Windows `.exe`
-- [x] Check the new design on an Ubuntu 26.04 desktop in a virtual machine
-- [x] Try it on a real Ubuntu computer with a touchpad
-- [x] Less motion on Linux when the desktop asks for it
-- [x] `.deb` package for Ubuntu
-- [ ] Planned: Windows installer
-- [ ] Planned: lower memory use while the window is open
+- [ ] Test on Windows 10
+- [ ] Windows installer, and a signed program
+- [ ] Lower memory use while the window is open
 
 ## Contributing
 
-See [CONTRIBUTING.md](CONTRIBUTING.md) and the [Code of Conduct](CODE_OF_CONDUCT.md). Report security problems as described in [SECURITY.md](SECURITY.md).
+See [CONTRIBUTING.md](CONTRIBUTING.md) and the [Code of Conduct](CODE_OF_CONDUCT.md). Report security problems as described in [SECURITY.md](SECURITY.md). What changed is in the [changelog](CHANGELOG.md), and how a release is made is in [RELEASING.md](RELEASING.md).
 
 ## License
 
-[MIT](LICENSE), © 2026 Mohammad Owais. The app includes the [Inter](https://github.com/rsms/inter) typeface under the [SIL Open Font License](packaging/fonts/OFL.txt).
+[MIT](LICENSE), © 2026 Mohammad Owais. The app is built from the work of many others. Their licences are in [third-party-licenses.txt](packaging/third-party-licenses.txt), and in the app under **Settings → About**.
+
+The icons of other programs in the pictures on this page are from the [Yaru](https://github.com/ubuntu/yaru) theme, © Sam Hewitt, [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/).

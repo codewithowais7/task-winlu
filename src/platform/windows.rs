@@ -2,13 +2,21 @@
 
 mod collect;
 mod control;
+mod end;
+mod first;
+mod fit;
 mod gpu;
 mod icon;
 mod pdh;
+mod pointer;
 mod registry;
 mod sockets;
 
+pub use end::watch_end;
+pub use first::first_copy;
+pub use fit::fit;
 pub use icon::{icon, icon_key};
+pub use pointer::event_loop;
 
 use super::{Collector, Control, GpuProbe, Wishes};
 use crate::telemetry::model::{Action, ActionError};
@@ -19,7 +27,10 @@ use windows_sys::Win32::Graphics::Dwm::{DWMWA_CAPTION_COLOR, DWMWA_TEXT_COLOR, D
 use windows_sys::Win32::Security::*;
 use windows_sys::Win32::System::Threading::*;
 use windows_sys::Win32::UI::Shell::*;
-use windows_sys::Win32::UI::WindowsAndMessaging::{SPI_GETCLIENTAREAANIMATION, SystemParametersInfoW};
+use windows_sys::Win32::UI::WindowsAndMessaging::{
+    ASFW_ANY, AllowSetForegroundWindow, MB_ICONERROR, MB_SETFOREGROUND, MessageBoxW, SPI_GETCLIENTAREAANIMATION,
+    SystemParametersInfoW,
+};
 use windows_sys::core::BOOL;
 
 /// `(label, priority class)` in menu order.
@@ -124,6 +135,22 @@ pub fn title_bar(window: &impl HasWindowHandle, back: [u8; 3], text: [u8; 3]) {
     }
 }
 
+/// Shows a message for when there is no window, and waits until the user has read it. Windows does
+/// not show anywhere what a program writes to stderr.
+pub fn complain(text: &str) {
+    complain_as("Taskdeck", text);
+}
+
+fn complain_as(title: &str, text: &str) {
+    let (title, text) = (wide(title), wide(text));
+    let show = move || {
+        // SAFETY: both strings outlive the call.
+        unsafe { MessageBoxW(std::ptr::null_mut(), text.as_ptr(), title.as_ptr(), MB_ICONERROR | MB_SETFOREGROUND) };
+    };
+    // On this thread, the broken window would get messages while the box is open.
+    std::thread::spawn(show).join().ok();
+}
+
 pub fn wishes() -> Wishes {
     let mut on: BOOL = 1;
     // SAFETY: this setting is one BOOL, and the pointer is to a live local.
@@ -133,6 +160,9 @@ pub fn wishes() -> Wishes {
 
 /// Kernel handle that closes itself.
 struct Handle(HANDLE);
+
+// SAFETY: a kernel handle belongs to the process, and any of its threads may use it.
+unsafe impl Send for Handle {}
 
 impl Drop for Handle {
     fn drop(&mut self) {
@@ -182,5 +212,35 @@ fn error(code: u32) -> ActionError {
     match code {
         ERROR_ACCESS_DENIED | ERROR_PRIVILEGE_NOT_HELD | ERROR_ELEVATION_REQUIRED => ActionError::NeedsAdmin,
         c => ActionError::Other(message(c)),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::{Duration, Instant};
+    use windows_sys::Win32::UI::WindowsAndMessaging::*;
+
+    #[test]
+    fn a_complaint_stays_until_the_user_has_read_it() {
+        let title = format!("Taskdeck test {}", std::process::id());
+        let box_title = wide(&title);
+        let reader = std::thread::spawn(move || complain_as(&title, "no OpenGL \u{2013} sorry"));
+        let start = Instant::now();
+        // SAFETY: only strings and windows of this test are used, and the buffer has the size that is passed.
+        unsafe {
+            let shown = loop {
+                let w = FindWindowW(std::ptr::null(), box_title.as_ptr());
+                let text = FindWindowExW(w, std::ptr::null_mut(), wide("Static").as_ptr(), wide("no OpenGL \u{2013} sorry").as_ptr());
+                if !w.is_null() && !text.is_null() {
+                    break w;
+                }
+                assert!(start.elapsed() < Duration::from_secs(10), "nothing was shown");
+                std::thread::sleep(Duration::from_millis(20));
+            };
+            assert!(!reader.is_finished());
+            PostMessageW(shown, WM_CLOSE, 0, 0);
+        }
+        reader.join().unwrap();
     }
 }

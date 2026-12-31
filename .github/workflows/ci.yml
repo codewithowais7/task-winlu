@@ -1,7 +1,15 @@
 name: ci
-on: [push, pull_request]
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_call: # A release goes through the same checks, and takes the files from here.
 permissions:
   contents: read
+# A new commit in a pull request makes the checks of the one before it useless.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   build:
     strategy:
@@ -12,12 +20,14 @@ jobs:
           - { os: windows-latest, target: x86_64-pc-windows-msvc, file: taskdeck.exe }
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - run: rustup toolchain install stable --profile minimal --component clippy --target ${{ matrix.target }} && rustup default stable
+      - if: runner.os == 'Linux'
+        run: scripts/licenses.py --check
       - run: cargo clippy --all-targets --target ${{ matrix.target }} -- -D warnings
       - run: cargo test --target ${{ matrix.target }}
       - run: cargo build --release --target ${{ matrix.target }}
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: taskdeck-${{ matrix.target }}
           path: target/${{ matrix.target }}/release/${{ matrix.file }}
@@ -26,7 +36,7 @@ jobs:
           install -Dm755 target/${{ matrix.target }}/release/${{ matrix.file }} dist/linux/taskdeck
           scripts/package-linux.sh
       - if: runner.os == 'Linux'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: taskdeck-deb
           path: dist/linux/*.deb
@@ -40,8 +50,8 @@ jobs:
     runs-on: ubuntu-latest
     container: ubuntu:${{ matrix.ubuntu }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
         with:
           name: taskdeck-deb
       - run: scripts/test-package.sh taskdeck_*.deb

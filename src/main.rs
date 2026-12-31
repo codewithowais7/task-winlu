@@ -9,7 +9,7 @@ mod ui;
 use config::Config;
 use eframe::egui;
 use telemetry::engine::Engine;
-use tray::TrayEvent;
+use tray::Call;
 use ui::{App, Exit, State};
 
 const HELP: &str = "Taskdeck: a lightweight task manager
@@ -56,19 +56,33 @@ fn icon() -> egui::IconData {
     eframe::icon_data::from_png_bytes(include_bytes!("../packaging/taskdeck.png")).unwrap_or_default()
 }
 
+/// Without this, a crash on Windows would close the window without a word.
+fn show_crashes() {
+    let print = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |crash| {
+        print(crash);
+        if cfg!(windows) {
+            let page = concat!(env!("CARGO_PKG_REPOSITORY"), "/issues");
+            platform::complain(&format!("Taskdeck has stopped because of an error in the program.\n\n{crash}\n\nPlease report it at {page}"));
+        }
+    }));
+}
+
 fn window() -> eframe::Result {
+    let Some(bell) = platform::first_copy() else { return Ok(()) };
+    show_crashes();
     let cfg = Config::load();
     let hidden = cfg.start_minimized;
     let mut st = State::new(Engine::start(cfg.interval_ms, cfg.persist_history), cfg);
+    bell.listen(st.show_from_outside());
+    let shared = st.engine.shared.clone();
+    platform::on_end(move || shared.save_history());
     if hidden && st.tray.is_some() {
         st.exit = Exit::Tray;
         st.engine.attach(None);
     }
     loop {
-        if st.exit == Exit::Tray
-            && let Some(t) = &st.tray
-            && t.wait() == TrayEvent::Quit
-        {
+        if st.exit == Exit::Tray && tray::wait(&st.calls) == Call::Quit {
             break;
         }
         // Hiding destroys the window completely. That frees its GPU memory, and it is
@@ -81,13 +95,19 @@ fn window() -> eframe::Result {
                 .with_min_inner_size([760.0, 480.0])
                 .with_icon(icon()),
             renderer: eframe::Renderer::Glow,
+            event_loop_builder: platform::event_loop(),
             ..Default::default()
         };
         let result = eframe::run_native("Taskdeck", options, Box::new(|cc| Ok(Box::new(App::new(cc, &mut st)))));
         st.engine.attach(None);
         if let Err(e) = result {
-            st.engine.save_history();
-            eprintln!("taskdeck: cannot open a window: {e}");
+            platform::finish();
+            let hint = match e {
+                // There is no screen, or it is gone.
+                eframe::Error::WinitEventLoop(_) => "",
+                _ => " Taskdeck needs OpenGL 2.0 or newer, and a newer graphics driver often brings it.",
+            };
+            platform::complain(&format!("Cannot open a window.{hint}\n\n{e}"));
             return Err(e);
         }
         if st.exit == Exit::Quit {
@@ -95,6 +115,6 @@ fn window() -> eframe::Result {
         }
     }
     st.cfg.save();
-    st.engine.save_history();
+    platform::finish();
     Ok(())
 }

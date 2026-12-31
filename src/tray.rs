@@ -2,12 +2,13 @@
 //! working while the window, and the GPU memory it needs, is gone.
 
 use crate::telemetry::engine::Shared;
-use crossbeam_channel::Receiver;
+use crossbeam_channel::{Receiver, RecvTimeoutError, Sender};
 use std::sync::Arc;
 use std::time::Duration;
 
+/// What the user asks for from outside the window.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum TrayEvent {
+pub enum Call {
     Show,
     Quit,
 }
@@ -16,25 +17,23 @@ const REFRESH: Duration = Duration::from_secs(3);
 const SIZE: usize = 22;
 
 pub struct Tray {
-    pub events: Receiver<TrayEvent>,
     _backend: os::Backend,
 }
 
 impl Tray {
     /// Fails where the desktop has no tray, e.g. GNOME without the AppIndicator extension.
-    pub fn start(shared: Arc<Shared>) -> Result<Self, String> {
-        let (tx, events) = crossbeam_channel::unbounded();
-        Ok(Self { events, _backend: os::start(shared, tx)? })
+    pub fn start(shared: Arc<Shared>, tx: Sender<Call>) -> Result<Self, String> {
+        Ok(Self { _backend: os::start(shared, tx)? })
     }
+}
 
-    /// Blocks until the user picks something, while the process has no window.
-    pub fn wait(&self) -> TrayEvent {
-        loop {
-            match self.events.recv_timeout(Duration::from_millis(250)) {
-                Ok(e) => return e,
-                Err(crossbeam_channel::RecvTimeoutError::Disconnected) => return TrayEvent::Show,
-                Err(crossbeam_channel::RecvTimeoutError::Timeout) => os::pump(),
-            }
+/// Blocks until the user calls, while the process has no window.
+pub fn wait(calls: &Receiver<Call>) -> Call {
+    loop {
+        match calls.recv_timeout(Duration::from_millis(250)) {
+            Ok(call) => return call,
+            Err(RecvTimeoutError::Disconnected) => return Call::Show,
+            Err(RecvTimeoutError::Timeout) => os::pump(),
         }
     }
 }
@@ -66,7 +65,6 @@ fn pixels((cpu, mem): (f32, f32)) -> Vec<[u8; 4]> {
 #[cfg(target_os = "linux")]
 mod os {
     use super::*;
-    use crossbeam_channel::Sender;
     use ksni::blocking::{Handle, TrayMethods};
 
     pub struct Backend {
@@ -84,12 +82,12 @@ mod os {
 
     struct Item {
         load: (f32, f32),
-        tx: Sender<TrayEvent>,
+        tx: Sender<Call>,
         shared: Arc<Shared>,
     }
 
     impl Item {
-        fn send(&self, e: TrayEvent) {
+        fn send(&self, e: Call) {
             self.tx.send(e).ok();
             self.shared.repaint();
         }
@@ -110,7 +108,7 @@ mod os {
             ksni::ToolTip { title: tooltip(self.load), ..Default::default() }
         }
         fn activate(&mut self, _: i32, _: i32, _: Option<String>) {
-            self.send(TrayEvent::Show);
+            self.send(Call::Show);
         }
         fn menu(&self) -> Vec<ksni::MenuItem<Self>> {
             use ksni::menu::StandardItem;
@@ -119,13 +117,13 @@ mod os {
                 ksni::MenuItem::Separator,
                 StandardItem {
                     label: "Open Taskdeck".into(),
-                    activate: Box::new(|t: &mut Self, _| t.send(TrayEvent::Show)),
+                    activate: Box::new(|t: &mut Self, _| t.send(Call::Show)),
                     ..Default::default()
                 }
                 .into(),
                 StandardItem {
                     label: "Quit".into(),
-                    activate: Box::new(|t: &mut Self, _| t.send(TrayEvent::Quit)),
+                    activate: Box::new(|t: &mut Self, _| t.send(Call::Quit)),
                     ..Default::default()
                 }
                 .into(),
@@ -133,13 +131,13 @@ mod os {
         }
     }
 
-    pub fn start(shared: Arc<Shared>, tx: Sender<TrayEvent>) -> Result<Backend, String> {
+    pub fn start(shared: Arc<Shared>, tx: Sender<Call>) -> Result<Backend, String> {
         let item = Item { load: load(&shared), tx, shared: shared.clone() };
         let handle = item.spawn().map_err(|e| e.to_string())?;
         let (stop, stopped) = crossbeam_channel::bounded::<()>(0);
         let h = handle.clone();
         std::thread::spawn(move || {
-            while stopped.recv_timeout(REFRESH) == Err(crossbeam_channel::RecvTimeoutError::Timeout) {
+            while stopped.recv_timeout(REFRESH) == Err(RecvTimeoutError::Timeout) {
                 let now = load(&shared);
                 h.update(|t| t.load = now);
             }
@@ -151,7 +149,6 @@ mod os {
 #[cfg(target_os = "windows")]
 mod os {
     use super::*;
-    use crossbeam_channel::Sender;
     use windows_sys::Win32::Foundation::*;
     use windows_sys::Win32::Graphics::Gdi::{CreateBitmap, DeleteObject};
     use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
@@ -188,7 +185,7 @@ mod os {
 
     struct State {
         shared: Arc<Shared>,
-        tx: Sender<TrayEvent>,
+        tx: Sender<Call>,
         taskbar_created: u32,
     }
 
@@ -196,7 +193,7 @@ mod os {
         s.encode_utf16().chain([0]).collect()
     }
 
-    pub fn start(shared: Arc<Shared>, tx: Sender<TrayEvent>) -> Result<Backend, String> {
+    pub fn start(shared: Arc<Shared>, tx: Sender<Call>) -> Result<Backend, String> {
         let (ready, started) = crossbeam_channel::bounded(1);
         std::thread::spawn(move || run(shared, tx, &ready));
         match started.recv() {
@@ -205,7 +202,7 @@ mod os {
         }
     }
 
-    fn run(shared: Arc<Shared>, tx: Sender<TrayEvent>, ready: &Sender<Option<isize>>) {
+    fn run(shared: Arc<Shared>, tx: Sender<Call>, ready: &Sender<Option<isize>>) {
         let class = wide("TaskdeckTray");
         // SAFETY: the window lives on this thread, and `state` is freed only after its
         // message loop has ended.
@@ -290,7 +287,7 @@ mod os {
             match msg {
                 WM_TIMER => _ = notify(w, s, NIM_MODIFY),
                 STOP => PostQuitMessage(0),
-                CALLBACK if lp as u32 == WM_LBUTTONUP => send(TrayEvent::Show),
+                CALLBACK if lp as u32 == WM_LBUTTONUP => send(Call::Show),
                 CALLBACK if lp as u32 == WM_RBUTTONUP => {
                     let menu = CreatePopupMenu();
                     AppendMenuW(menu, MF_STRING, OPEN, wide("Open Taskdeck").as_ptr());
@@ -301,8 +298,8 @@ mod os {
                     SetForegroundWindow(w);
                     let flags = TPM_RETURNCMD | TPM_NONOTIFY;
                     match TrackPopupMenu(menu, flags, at.x, at.y, 0, w, std::ptr::null()) as usize {
-                        OPEN => send(TrayEvent::Show),
-                        QUIT => send(TrayEvent::Quit),
+                        OPEN => send(Call::Show),
+                        QUIT => send(Call::Quit),
                         _ => {}
                     }
                     DestroyMenu(menu);

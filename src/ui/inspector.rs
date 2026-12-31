@@ -3,7 +3,7 @@
 use super::format as f;
 use super::icons::{self, Icon};
 use super::theme::{EDGE, INSET, PAD, Palette, strong};
-use super::{State, widgets};
+use super::{State, scroll, widgets};
 use crate::telemetry::engine::Job;
 use crate::telemetry::model::*;
 use eframe::egui::{self, Align, RichText, Ui};
@@ -73,7 +73,7 @@ pub fn show(ui: &mut Ui, p: &Palette, st: &mut State) {
             return;
         };
         let area = egui::ScrollArea::vertical().auto_shrink(false);
-        area.show(ui, |ui| widgets::beside_bar(ui, |ui| {
+        let out = area.show(ui, |ui| widgets::beside_bar(ui, |ui| {
             let mut items = vec![
                 ("PID", q.pid.to_string()),
                 ("Status", q.state.label().into()),
@@ -128,6 +128,7 @@ pub fn show(ui: &mut Ui, p: &Palette, st: &mut State) {
             section(ui, p, "Environment", d.env.len(), false, |ui| list(ui, p, &d.env, note));
             ui.add_space(EDGE);
         }));
+        scroll::hold(ui, &out);
     });
     // Dragging the edge far enough to the right also closes it.
     st.inspector.open &= open;
@@ -177,9 +178,10 @@ fn list(ui: &mut Ui, p: &Palette, items: &[String], empty: &str) {
         ui.label(RichText::new(empty).color(p.muted));
         return;
     }
-    egui::ScrollArea::vertical().max_height(260.0).show_rows(ui, 16.0, items.len(), |ui, range| {
+    let out = egui::ScrollArea::vertical().max_height(260.0).show_rows(ui, 16.0, items.len(), |ui, range| {
         for s in &items[range] {
             ui.add(egui::Label::new(RichText::new(s).small().color(p.muted)).truncate().selectable(true)).on_hover_text(s);
         }
     });
+    scroll::hold(ui, &out);
 }

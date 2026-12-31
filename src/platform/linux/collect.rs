@@ -69,11 +69,10 @@ impl Linux {
     pub fn new() -> Self {
         // SAFETY: sysconf has no memory preconditions.
         let (page, tick) = unsafe { (libc::sysconf(libc::_SC_PAGESIZE), libc::sysconf(libc::_SC_CLK_TCK)) };
-        let uptime = uptime().unwrap_or(0.0);
         Self {
             page: page.max(1) as u64,
             tick: tick.max(1) as f64,
-            boot: unix_now() - uptime,
+            boot: unix_now() - uptime().unwrap_or(0.0),
             apps: Apps::load(),
             users: HashMap::new(),
             known: HashMap::new(),
@@ -357,6 +356,7 @@ impl Collector for Linux {
         }
         let mut cpu = self.cpu();
         self.cpu_fixed.logical = cpu.logical;
+        self.boot = uptime().map_or(self.boot, |up| boot_time(self.boot, unix_now(), up));
         let disks = self.disks(dt);
         let nets = self.nets(dt);
         let procs = self.procs(dt);
@@ -389,6 +389,13 @@ fn parse_cpu_line(l: &str) -> Option<(u64, u64)> {
 fn parse_io(s: &str) -> Option<(u64, u64)> {
     let get = |k: &str| s.lines().find_map(|l| l.strip_prefix(k)?.trim().parse().ok());
     Some((get("read_bytes:")?, get("write_bytes:")?))
+}
+
+/// When the computer was started. The clock can be set while Taskdeck runs, but a few hundredths
+/// of a second of noise must not move the start times of all programs.
+fn boot_time(before: f64, now: f64, uptime: f64) -> f64 {
+    let boot = now - uptime;
+    if (boot - before).abs() > 1.0 { boot } else { before }
 }
 
 fn uptime() -> Option<f64> {
@@ -622,6 +629,14 @@ fn interface_addresses() -> HashMap<String, Addresses> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn start_times_follow_a_new_clock_but_not_its_noise() {
+        assert_eq!(boot_time(1000.0, 1500.02, 500.0), 1000.0);
+        assert_eq!(boot_time(1000.0, 1499.98, 500.0), 1000.0);
+        assert_eq!(boot_time(20_800.0, 1500.0, 500.0), 1000.0);
+        assert_eq!(boot_time(1000.0, 21_300.0, 500.0), 20_800.0);
+    }
 
     #[test]
     fn cpu_line_counts_iowait_as_idle() {

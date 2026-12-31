@@ -3,6 +3,7 @@
 use crate::telemetry::model::*;
 use eframe::egui;
 use std::collections::HashMap;
+use std::sync::{Mutex, PoisonError};
 
 mod nvidia;
 mod picture;
@@ -18,7 +19,10 @@ mod windows;
 #[cfg(target_os = "windows")]
 use windows as os;
 
-pub use os::{PRIORITIES, collector, control, gpu_probe, icon, icon_key, is_admin, run_elevated, system_fonts, wishes};
+pub use os::{
+    PRIORITIES, collector, complain, control, event_loop, first_copy, gpu_probe, icon, icon_key, is_admin,
+    run_elevated, system_fonts, wishes,
+};
 pub use picture::Picture;
 
 /// Gives the title bar the look of the app: its colours on Windows, dark or light elsewhere.
@@ -34,6 +38,30 @@ pub fn title_bar(ctx: &egui::Context, window: &eframe::Frame, dark: bool, [back,
         let _ = (window, back, text);
         let theme = if dark { egui::SystemTheme::Dark } else { egui::SystemTheme::Light };
         ctx.send_viewport_cmd(egui::ViewportCommand::SetTheme(theme));
+    }
+}
+
+/// Puts a new window where all of it can be seen. Desktops other than Windows do that themselves.
+pub fn fit(window: &eframe::CreationContext<'_>) {
+    #[cfg(target_os = "windows")]
+    os::fit(window);
+    #[cfg(not(target_os = "windows"))]
+    let _ = window;
+}
+
+static LAST: Mutex<Option<Box<dyn FnOnce() + Send>>> = Mutex::new(None);
+
+/// Keeps `last` for the end of the program: for `finish`, or for when the user signs out, shuts
+/// down or stops it.
+pub fn on_end(last: impl FnOnce() + Send + 'static) {
+    *LAST.lock().unwrap_or_else(PoisonError::into_inner) = Some(Box::new(last));
+    os::watch_end();
+}
+
+/// Does what was kept for the end. Whoever comes second waits until it is done.
+pub fn finish() {
+    if let Some(last) = LAST.lock().unwrap_or_else(PoisonError::into_inner).take() {
+        last();
     }
 }
 

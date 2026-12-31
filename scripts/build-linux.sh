@@ -5,7 +5,7 @@ cd "$(dirname "$0")/.."
 
 for tool in cargo cc; do
     command -v "$tool" >/dev/null || {
-        echo "'$tool' is missing. See 'Build on Ubuntu' in README.md." >&2
+        echo "'$tool' is missing. See 'Setup on Ubuntu' in README.md." >&2
         exit 1
     }
 done

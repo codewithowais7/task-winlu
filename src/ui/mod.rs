@@ -4,6 +4,7 @@ mod export;
 mod format;
 mod icons;
 mod inspector;
+mod licences;
 mod lists;
 mod motion;
 mod performance;
@@ -20,7 +21,8 @@ use crate::config::Config;
 use crate::platform;
 use crate::telemetry::engine::{Engine, Event};
 use crate::telemetry::model::*;
-use crate::tray::{Tray, TrayEvent};
+use crate::tray::{Call, Tray};
+use crossbeam_channel::{Receiver, Sender};
 use eframe::egui::{self, Align, Key as K, Layout, Margin, Modifiers, RichText, Sense, Stroke, Ui, ViewportCommand, vec2};
 use icons::Icon;
 use egui::emath::TSTransform;
@@ -59,6 +61,7 @@ enum Dialog {
     Confirm { title: String, body: String, button: String, actions: Vec<Action> },
     Admin(Vec<Action>),
     Affinity { targets: Vec<ProcRef>, cores: Option<Vec<bool>> },
+    Licences,
 }
 
 struct Toast {
@@ -75,6 +78,9 @@ pub struct State {
     pub engine: Engine,
     pub cfg: Config,
     pub tray: Option<Tray>,
+    /// From the tray, and from Taskdeck being started again.
+    pub calls: Receiver<Call>,
+    call: Sender<Call>,
     pub exit: Exit,
     tray_error: Option<String>,
     saved: Config,
@@ -95,6 +101,7 @@ pub struct State {
 
 impl State {
     pub fn new(engine: Engine, cfg: Config) -> Self {
+        let (call, calls) = crossbeam_channel::unbounded();
         let mut s = Self {
             thumbs: thumbs::Thumbs::start(engine.shared.clone()),
             live: totals::Live::default(),
@@ -103,6 +110,8 @@ impl State {
             engine,
             cfg,
             tray: None,
+            calls,
+            call,
             exit: Exit::Quit,
             tray_error: None,
             snap: Arc::default(),
@@ -120,12 +129,21 @@ impl State {
         s
     }
 
+    /// Brings up the window, from any thread and also when there is none.
+    pub fn show_from_outside(&self) -> impl Fn() + Send + use<> {
+        let (call, shared) = (self.call.clone(), self.engine.shared.clone());
+        move || {
+            call.send(Call::Show).ok();
+            shared.repaint();
+        }
+    }
+
     fn sync_tray(&mut self) {
         self.tray_error = None;
         if !self.cfg.keep_in_tray {
             self.tray = None;
         } else if self.tray.is_none() {
-            match Tray::start(self.engine.shared.clone()) {
+            match Tray::start(self.engine.shared.clone(), self.call.clone()) {
                 Ok(t) => self.tray = Some(t),
                 Err(e) => self.tray_error = Some(e),
             }
@@ -199,6 +217,7 @@ pub struct App<'a> {
 
 impl<'a> App<'a> {
     pub fn new(cc: &eframe::CreationContext<'_>, st: &'a mut State) -> Self {
+        platform::fit(cc);
         cc.egui_ctx.set_fonts(theme::fonts(platform::system_fonts));
         st.thumbs.new_window();
         // Plain +/- zoom would bypass the saved setting.
@@ -382,7 +401,8 @@ impl<'a> App<'a> {
         let dim = egui::Color32::from_black_alpha((come * if p.dark { 130.0 } else { 70.0 }) as u8);
         let modal = egui::Modal::new(egui::Id::unique("dialog")).frame(egui::Frame::NONE).backdrop_color(dim);
         let r = modal.show(ui.ctx(), |ui| _ = ui.with_visual_transform(grow, |ui| frame.show(ui, |ui| {
-            ui.set_width(380.0);
+            let room = ui.ctx().content_rect().width() - 4.0 * EDGE;
+            ui.set_width(if matches!(dialog, Dialog::Licences) { licences::WIDTH.min(room) } else { 380.0 });
             let title = |ui: &mut Ui, t: &str| {
                 ui.label(RichText::new(t).font(strong(16.0)).color(p.text));
             };
@@ -426,6 +446,14 @@ impl<'a> App<'a> {
                             }
                         }
                     }
+                }
+                Dialog::Licences => {
+                    title(ui, "Licences");
+                    licences::show(ui, &p, 190.0);
+                    ui.add_space(PAD);
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        keep = !widgets::button(ui, &p, "Close").clicked();
+                    });
                 }
                 Dialog::Affinity { targets, cores } => {
                     title(ui, "CPU affinity");
@@ -516,13 +544,17 @@ impl<'a> App<'a> {
 
     fn close_requests(&mut self, ctx: &egui::Context) {
         let st = &mut *self.st;
-        while let Some(e) = st.tray.as_ref().and_then(|t| t.events.try_recv().ok()) {
-            match e {
-                TrayEvent::Show => {
+        while let Ok(call) = st.calls.try_recv() {
+            match call {
+                Call::Show => {
                     ctx.send_viewport_cmd(ViewportCommand::Minimized(false));
                     ctx.send_viewport_cmd(ViewportCommand::Focus);
+                    // On Wayland a window can only ask to come to the front.
+                    if native_wayland() && !ctx.input(|i| i.viewport().focused == Some(true)) {
+                        ctx.send_viewport_cmd(ViewportCommand::RequestUserAttention(egui::UserAttentionType::Informational));
+                    }
                 }
-                TrayEvent::Quit => {
+                Call::Quit => {
                     st.exit = Exit::Quit;
                     ctx.send_viewport_cmd(ViewportCommand::Close);
                     return;
@@ -592,6 +624,11 @@ impl eframe::App for App<'_> {
             st.saved = st.cfg.clone();
         }
     }
+}
+
+/// Wayland does not let a program keep itself on top or bring itself to the front.
+fn native_wayland() -> bool {
+    cfg!(target_os = "linux") && std::env::var_os("WAYLAND_DISPLAY").is_some_and(|v| !v.is_empty())
 }
 
 fn search(ui: &mut Ui, p: &Palette, st: &mut State, width: f32) {

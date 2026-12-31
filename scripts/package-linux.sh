@@ -19,11 +19,7 @@ install -Dm644 packaging/taskdeck.desktop "$share/applications/taskdeck.desktop"
 install -Dm644 packaging/taskdeck.svg "$share/icons/hicolor/scalable/apps/taskdeck.svg"
 install -Dm644 packaging/taskdeck.png "$share/icons/hicolor/256x256/apps/taskdeck.png" # for its own list, which reads no SVG
 mkdir -p "$share/doc/taskdeck" "$root/DEBIAN"
-{
-    cat LICENSE
-    printf '\n\nThe app includes the typeface Inter:\n\n'
-    cat packaging/fonts/OFL.txt
-} > "$share/doc/taskdeck/copyright"
+{ cat LICENSE; echo; cat packaging/third-party-licenses.txt; } > "$share/doc/taskdeck/copyright"
 cat > "$root/DEBIAN/control" <<EOF
 Package: taskdeck
 Version: $($bin --version | cut -d' ' -f2)

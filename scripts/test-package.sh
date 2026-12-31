@@ -21,6 +21,11 @@ if ((${#missing[@]})); then
     exit 1
 fi
 
+if ! grep -q "eframe [0-9]" /usr/share/doc/taskdeck/copyright; then
+    echo "The package does not bring the licences." >&2
+    exit 1
+fi
+
 # These bring libraries of their own, so they may only come now.
 apt-get install -qy --no-install-recommends xvfb xauth x11-utils
 xvfb-run -a bash -c '

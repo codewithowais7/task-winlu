@@ -3,10 +3,14 @@
 mod collect;
 mod control;
 mod desktop;
+mod end;
+mod first;
 mod gpu;
 mod icon;
 mod sockets;
 
+pub use end::watch_end;
+pub use first::first_copy;
 pub use icon::{icon, icon_key};
 
 use super::{Collector, Control, GpuProbe, Wishes};
@@ -68,6 +72,16 @@ pub fn run_elevated(action: &Action) -> Result<String, ActionError> {
         Some(126 | 127) => Err(ActionError::Cancelled),
         code => super::helper_result(code.unwrap_or(-1), &String::from_utf8_lossy(&out.stdout)),
     }
+}
+
+/// For when there is no window. The terminal shows it, or the log of the session keeps it.
+pub fn complain(text: &str) {
+    eprintln!("taskdeck: {text}");
+}
+
+/// The one of winit does all that it has to, here.
+pub fn event_loop() -> Option<eframe::EventLoopBuilderHook> {
+    None
 }
 
 /// What the user set for all programs. The portal knows it on GNOME, KDE and others.

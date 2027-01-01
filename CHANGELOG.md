@@ -2,7 +2,7 @@
 
 What changes for the people who use Task Winlu. Versions follow [Semantic Versioning](https://semver.org).
 
-## Next
+## 0.4.0
 
 - **Updates inside the app.** **Download** gets the new version, and **Install and restart** puts it in the place of the old one. No more second copy among your downloads. It works from this version on: to get here from an older one, download it once more by hand.
 

@@ -314,7 +314,7 @@ fn column(c: Col, live: bool) -> Column {
         #[cfg(target_os = "windows")]
         Col::Commit => 82.0,
         #[cfg(target_os = "windows")]
-        Col::Priority => 96.0,
+        Col::Priority => 106.0,
         Col::Cores => 92.0,
         Col::Pid | Col::Ppid | Col::Cpu => 62.0,
         _ => 66.0,

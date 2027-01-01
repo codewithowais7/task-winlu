@@ -21,10 +21,11 @@ use windows as os;
 
 pub use os::{
     PRIORITIES, SHORTCUT, SHORTCUT_NOTE, collector, complain, control, event_loop, fetch, first_copy, gpu_probe, icon,
-    installed, is_admin, run_elevated, set_shortcut, shortcut, system_fonts, wishes,
+    installed, is_admin, open_page, run_elevated, set_shortcut, sha256, shortcut, start, system_fonts,
+    UPDATE_KIND, update_file, wishes,
 };
 #[cfg(target_os = "windows")]
-pub use os::{WAIT, wait_for_shortcut};
+pub use os::{WAIT, forget_old, stay_in_front, wait_for_shortcut};
 pub use picture::Picture;
 
 /// Gives the title bar the look of the app: its colours on Windows, dark or light elsewhere.
@@ -127,8 +128,8 @@ pub fn run_helper(json: &str) -> i32 {
         return HELPER_FAILED;
     };
     // Opening a file manager or a browser as root would be a mistake, so it is never elevated. The
-    // shortcut would be the one of the administrator.
-    if matches!(action, Action::OpenLocation(_) | Action::GetUpdate | Action::SetShortcut(_)) {
+    // shortcut would be the one of the administrator, and an update asks for its rights itself.
+    if matches!(action, Action::OpenLocation(_) | Action::GetUpdate | Action::InstallUpdate(_) | Action::SetShortcut(_)) {
         return HELPER_FAILED;
     }
     match control().run(&action) {
@@ -200,7 +201,7 @@ mod tests {
     #[test]
     fn fetches_a_page_and_says_nothing_about_the_user() {
         let (url, asked) = server("HTTP/1.1 200 OK\r\nContent-Length: 14\r\nConnection: close\r\n\r\n{\"a\":\"\u{fc} 1.0\"}");
-        assert_eq!(fetch(&url).as_deref(), Ok("{\"a\":\"\u{fc} 1.0\"}"));
+        assert_eq!(fetch(&url, 1000).as_deref(), Ok("{\"a\":\"\u{fc} 1.0\"}".as_bytes()));
         let asked = asked.join().unwrap();
         assert!(asked.starts_with("GET /latest?x=1 HTTP/1."), "{asked}");
         let known = ["host", "user-agent", "accept", "accept-encoding", "connection"];
@@ -214,9 +215,9 @@ mod tests {
     #[test]
     fn a_page_that_is_not_there_is_an_error() {
         let (url, asked) = server("HTTP/1.1 404 Not Found\r\nContent-Length: 2\r\nConnection: close\r\n\r\nno");
-        assert!(fetch(&url).is_err());
+        assert!(fetch(&url, 1000).is_err());
         asked.join().unwrap();
         // Nobody listens on port 1.
-        assert!(fetch("https://127.0.0.1:1/").is_err());
+        assert!(fetch("https://127.0.0.1:1/", 1000).is_err());
     }
 }

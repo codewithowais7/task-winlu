@@ -9,12 +9,14 @@ mod gpu;
 mod icon;
 mod shortcut;
 mod sockets;
+mod update;
 mod web;
 
 pub use end::watch_end;
 pub use first::first_copy;
 pub use icon::icon;
 pub use shortcut::{SHORTCUT, SHORTCUT_NOTE, installed, set_shortcut, shortcut};
+pub use update::{UPDATE_KIND, install_update, sha256, start, update_file};
 pub use web::{fetch, open_page};
 
 use super::{Collector, Control, GpuProbe, Wishes};

@@ -2,18 +2,20 @@
 
 use super::{ActionError, Command, Stdio};
 
-/// The text at `url`.
-pub fn fetch(url: &str) -> Result<String, String> {
+/// What is at `url`, if it has no more than `most` bytes.
+pub fn fetch(url: &str, most: usize) -> Result<Vec<u8>, String> {
     let mut curl = Command::new("curl");
     // The files with the user's own settings could change what is sent, and where to.
     curl.args(["--disable", "--silent", "--show-error", "--fail", "--location", "--proto-redir", "=https"]);
-    curl.args(["--max-time", "15", "--max-filesize", "1000000", "--user-agent", "taskwinlu", url]);
+    // It may take long, but not stand still.
+    curl.args(["--connect-timeout", "15", "--speed-time", "15", "--speed-limit", "100"]);
+    curl.args(["--max-filesize", &most.to_string(), "--user-agent", "taskwinlu", url]);
     let mut wget = Command::new("wget");
     wget.args(["--no-config", "--no-hsts", "--no-verbose", "--tries=1", "--timeout=15"]);
     wget.args(["--user-agent=taskwinlu", "--output-document=-", url]);
     for tool in [&mut curl, &mut wget] {
         match tool.stdin(Stdio::null()).output() {
-            Ok(out) if out.status.success() => return String::from_utf8(out.stdout).map_err(|e| e.to_string()),
+            Ok(out) if out.status.success() => return Ok(out.stdout),
             Ok(out) => return Err(String::from_utf8_lossy(&out.stderr).trim().into()),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
             Err(e) => return Err(e.to_string()),

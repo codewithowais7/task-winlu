@@ -31,16 +31,15 @@ fn open(name: &str) -> Option<Bell> {
 }
 
 impl Bell {
-    /// Runs `answer` each time Task Winlu is started again.
-    pub fn listen(self, answer: impl Fn() + Send + 'static) {
+    /// Runs `answer` each time Task Winlu is started again, until it returns `false`. From then on,
+    /// the next start is the first one.
+    pub fn listen(self, answer: impl Fn() -> bool + Send + 'static) {
         let Some(event) = self.0 else { return };
         std::thread::spawn(move || {
             // The whole handle moves here, not only the pointer in it.
             let event = event;
             // SAFETY: the handle stays open as long as this thread runs.
-            while unsafe { WaitForSingleObject(event.0, INFINITE) } == WAIT_OBJECT_0 {
-                answer();
-            }
+            while unsafe { WaitForSingleObject(event.0, INFINITE) } == WAIT_OBJECT_0 && answer() {}
         });
     }
 }
@@ -59,7 +58,7 @@ mod tests {
         let (tx, calls) = channel();
         let first = open(&name(1)).unwrap();
         assert!(first.0.is_some());
-        first.listen(move || tx.send(()).unwrap());
+        first.listen(move || tx.send(()).is_ok());
         for _ in 0..3 {
             assert!(open(&name(1)).is_none(), "a second one opened");
             calls.recv_timeout(Duration::from_secs(5)).expect("the first one was not called");

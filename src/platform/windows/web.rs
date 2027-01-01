@@ -29,8 +29,8 @@ fn error() -> String {
     message(unsafe { GetLastError() })
 }
 
-/// The text at `url`.
-pub fn fetch(url: &str) -> Result<String, String> {
+/// What is at `url`, if it has no more than `most` bytes.
+pub fn fetch(url: &str, most: usize) -> Result<Vec<u8>, String> {
     const ODD: &str = "not a web address";
     let (scheme, rest) = url.split_once("://").ok_or(ODD)?;
     let (host, path) = rest.split_once('/').ok_or(ODD)?;
@@ -41,7 +41,7 @@ pub fn fetch(url: &str) -> Result<String, String> {
     };
     let (agent, host, get, path) = (wide("taskwinlu"), wide(host), wide("GET"), wide(&format!("/{path}")));
     let flags = if secure { WINHTTP_FLAG_SECURE } else { 0 };
-    let (mut text, mut part) = (Vec::new(), [0u8; 8192]);
+    let (mut all, mut part) = (Vec::new(), [0u8; 8192]);
     // SAFETY: the strings and the buffers outlive the calls and are passed with their own sizes.
     // Every handle is checked by `own`, and the request is closed before what it belongs to.
     unsafe {
@@ -58,16 +58,19 @@ pub fn fetch(url: &str) -> Result<String, String> {
         if status != 200 {
             return Err(format!("the server answered {status}"));
         }
-        while text.len() < 1_000_000 {
+        loop {
             let mut n = 0;
             done(WinHttpReadData(request.0, part.as_mut_ptr().cast(), part.len() as u32, &raw mut n))?;
             if n == 0 {
                 break;
             }
-            text.extend_from_slice(&part[..n as usize]);
+            all.extend_from_slice(&part[..n as usize]);
+            if all.len() > most {
+                return Err("the answer is too long".into());
+            }
         }
     }
-    String::from_utf8(text).map_err(|e| e.to_string())
+    Ok(all)
 }
 
 /// Shows `url` in the browser of the user. Explorer does it without the administrator rights that

@@ -12,6 +12,7 @@ mod pointer;
 mod registry;
 mod shortcut;
 mod sockets;
+mod update;
 mod web;
 
 pub use end::watch_end;
@@ -20,6 +21,7 @@ pub use fit::fit;
 pub use icon::icon;
 pub use pointer::event_loop;
 pub use shortcut::{SHORTCUT, SHORTCUT_NOTE, WAIT, installed, set_shortcut, shortcut, wait_for_shortcut};
+pub use update::{UPDATE_KIND, forget_old, install_update, sha256, start, stay_in_front, update_file};
 pub use web::{fetch, open_page};
 
 use super::{Collector, Control, GpuProbe, Wishes};

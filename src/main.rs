@@ -8,9 +8,13 @@ mod ui;
 
 use config::Config;
 use eframe::egui;
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use telemetry::engine::Engine;
 use tray::Call;
 use ui::{App, Exit, State};
+
+/// A new version is about to take over.
+static LEAVING: AtomicBool = AtomicBool::new(false);
 
 const HELP: &str = "Task Winlu: a lightweight task manager
 
@@ -85,7 +89,13 @@ fn window() -> eframe::Result {
     let cfg = Config::load();
     let hidden = cfg.start_minimized;
     let mut st = State::new(Engine::start(cfg.interval_ms, cfg.persist_history), cfg);
-    bell.listen(st.show_from_outside());
+    let show = st.show_from_outside();
+    bell.listen(move || {
+        show();
+        !LEAVING.load(Relaxed)
+    });
+    #[cfg(target_os = "windows")]
+    platform::forget_old();
     let shared = st.engine.shared.clone();
     platform::on_end(move || shared.save_history());
     if hidden && st.tray.is_some() {
@@ -129,5 +139,24 @@ fn window() -> eframe::Result {
     }
     st.cfg.save();
     platform::finish();
+    if let Some(program) = st.restart.take() {
+        // Takes the icon out of the tray.
+        drop(st);
+        make_room();
+        if let Err(e) = platform::start(&program) {
+            platform::complain(&format!("The new version is installed but does not start. Please open it yourself: {}\n\n{e}", program.display()));
+        }
+    }
     Ok(())
+}
+
+/// Gives up being the first copy, or the new version would only call this one and end.
+fn make_room() {
+    LEAVING.store(true, Relaxed);
+    for _ in 0..100 {
+        if platform::first_copy().is_some() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
 }

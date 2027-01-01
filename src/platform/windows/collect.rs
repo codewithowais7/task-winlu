@@ -405,7 +405,7 @@ impl Windows {
 
     /// A program with a visible window is an app, together with its helper processes.
     fn assign_apps(&mut self, procs: &mut [Proc]) {
-        let windows = window_owners();
+        let windows: HashSet<u32> = app_windows().into_iter().map(|w| w.1).collect();
         let with_window: HashSet<Str> =
             procs.iter().filter(|p| windows.contains(&p.pid) && !p.exe.is_empty()).map(|p| p.exe.clone()).collect();
         let begin = Instant::now();
@@ -565,22 +565,23 @@ fn is_app_window(w: HWND) -> bool {
     }
 }
 
-fn window_owners() -> HashSet<u32> {
+/// The windows of open programs, the one in front first, and the processes behind them.
+pub fn app_windows() -> Vec<(HWND, u32)> {
     unsafe extern "system" fn each(w: HWND, out: LPARAM) -> i32 {
-        // SAFETY: `out` is the set passed below, and EnumWindows returns before it is dropped.
+        // SAFETY: `out` is the list passed below, and EnumWindows returns before it is dropped.
         unsafe {
             if is_app_window(w) {
                 let mut pid = 0;
                 GetWindowThreadProcessId(w, &raw mut pid);
-                (*(out as *mut HashSet<u32>)).insert(pid);
+                (*(out as *mut Vec<(HWND, u32)>)).push((w, pid));
             }
         }
         1
     }
-    let mut set = HashSet::new();
+    let mut all = Vec::new();
     // SAFETY: the callback only runs during this call.
-    unsafe { EnumWindows(Some(each), (&raw mut set) as LPARAM) };
-    set
+    unsafe { EnumWindows(Some(each), (&raw mut all) as LPARAM) };
+    all
 }
 
 /// Reading names from many files at once takes a while on a slow disk. After this much time the

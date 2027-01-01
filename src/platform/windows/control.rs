@@ -81,6 +81,7 @@ impl Control for WindowsControl {
                     .spawn()
                     .map_err(|e| ActionError::Other(e.to_string()))?;
             }
+            Action::SwitchTo(pids) => switch_to(pids)?,
             Action::GetUpdate => return update::get(),
             Action::InstallUpdate(file) => return super::install_update(file),
             Action::SetShortcut(on) => super::set_shortcut(*on)?,
@@ -299,6 +300,18 @@ fn close_windows(pid: u32) -> u32 {
     // SAFETY: the callback only runs during this call.
     unsafe { EnumWindows(Some(each), (&raw mut s) as LPARAM) };
     s.found
+}
+
+fn switch_to(pids: &[u32]) -> Result<(), ActionError> {
+    let window = super::collect::app_windows().into_iter().find(|(_, pid)| pids.contains(pid));
+    let Some((w, _)) = window else { return Err(ActionError::Other("it has no window any more".into())) };
+    // SAFETY: both accept any window handle, even a stale one.
+    unsafe {
+        if IsIconic(w) != 0 {
+            ShowWindowAsync(w, SW_RESTORE);
+        }
+        ok(SetForegroundWindow(w))
+    }
 }
 
 fn kill_tree(p: &ProcRef) -> Result<String, ActionError> {

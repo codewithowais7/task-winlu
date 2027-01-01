@@ -129,6 +129,10 @@ pub fn run_helper(json: &str) -> i32 {
     };
     // Opening a file manager or a browser as root would be a mistake, so it is never elevated. The
     // shortcut would be the one of the administrator, and an update asks for its rights itself.
+    #[cfg(target_os = "windows")]
+    if matches!(action, Action::SwitchTo(_)) {
+        return HELPER_FAILED;
+    }
     if matches!(action, Action::OpenLocation(_) | Action::GetUpdate | Action::InstallUpdate(_) | Action::SetShortcut(_)) {
         return HELPER_FAILED;
     }

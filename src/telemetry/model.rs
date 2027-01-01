@@ -355,6 +355,9 @@ pub enum Action {
     SetPriority(ProcRef, i32),
     SetAffinity(ProcRef, Vec<bool>),
     OpenLocation(String),
+    /// Brings the window of one of these processes to the front.
+    #[cfg(target_os = "windows")]
+    SwitchTo(Vec<u32>),
     /// Downloads the newest version.
     GetUpdate,
     /// Puts the downloaded file in the place of this program.
@@ -377,6 +380,8 @@ impl Action {
             Self::SetPriority(r, _) => format!("Set priority of {}", p(r)),
             Self::SetAffinity(r, _) => format!("Set CPU affinity of {}", p(r)),
             Self::OpenLocation(_) => "Open file location".into(),
+            #[cfg(target_os = "windows")]
+            Self::SwitchTo(_) => "Switch to the program".into(),
             Self::GetUpdate => "Download the new version".into(),
             Self::InstallUpdate(_) => "Install the new version".into(),
             Self::SetShortcut(_) => "Change the shortcut".into(),

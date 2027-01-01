@@ -125,7 +125,7 @@ fn key_of(p: &Proc) -> Key {
     Key::Proc(p.pid, p.start)
 }
 
-/// Every word must appear somewhere, or its letters in order in the name ("ffx" finds Firefox).
+/// Every word must fit: as a [`filter`], or by appearing somewhere, or its letters in order in the name ("ffx" finds Firefox).
 pub fn matches(p: &Proc, query: &str) -> bool {
     if query.trim().is_empty() {
         return true;
@@ -134,8 +134,36 @@ pub fn matches(p: &Proc, query: &str) -> bool {
     let app = p.app.as_deref().unwrap_or_default().to_lowercase();
     let rest = format!("{} {} {}", p.pid, p.user, p.cmd).to_lowercase();
     query.to_lowercase().split_whitespace().all(|w| {
+        if let Some(fits) = filter(p, w) {
+            return fits;
+        }
         name.contains(w) || app.contains(w) || rest.contains(w) || w.len() > 2 && (in_order(w, &name) || in_order(w, &app))
     })
+}
+
+/// What a word such as `cpu>5`, `mem<200` (in MB), `user:sam` or `status:suspended` says about a
+/// process. `None` for a word to look for.
+fn filter(p: &Proc, word: &str) -> Option<bool> {
+    let at = word.find(['>', '<', ':'])?;
+    let (what, want) = (&word[..at], &word[at + 1..]);
+    if word[at..].starts_with(':') {
+        let text = match what {
+            "user" => p.user.to_lowercase(),
+            "status" => p.state.label().to_lowercase(),
+            _ => return None,
+        };
+        return Some(text.contains(want));
+    }
+    let have = match what {
+        "cpu" => p.cpu,
+        "mem" => p.mem as f32 / (1 << 20) as f32,
+        "gpu" => p.gpu.unwrap_or(0.0),
+        "priority" => p.priority as f32,
+        _ => return None,
+    };
+    // Somebody who has only written `cpu>` so far sees everything.
+    let Ok(want) = want.parse::<f32>() else { return Some(true) };
+    Some(if word[at..].starts_with('>') { have > want } else { have < want })
 }
 
 fn in_order(needle: &str, hay: &str) -> bool {
@@ -438,6 +466,17 @@ mod tests {
         assert_eq!(names(Layout::Processes(ViewKey::Flat), "firefox 12", &[]), ["Web Content"]);
         assert_eq!(names(Layout::Processes(ViewKey::Flat), "root", &[]), ["init"]);
         assert!(names(GROUPED, "nothing-like-this", &[]).is_empty());
+    }
+
+    #[test]
+    fn a_search_can_ask_for_numbers_users_and_states() {
+        let flat = |query: &str| names(Layout::Processes(ViewKey::Flat), query, &[]);
+        assert_eq!(flat("cpu>4"), ["Web Content", "firefox"]);
+        assert_eq!(flat("cpu>0.5 cpu<3 user:sam"), ["agent", "Web Content"]);
+        assert_eq!(flat("user:root"), ["init"]);
+        assert!(flat("status:suspended").is_empty() && flat("mem>1").is_empty());
+        assert_eq!((flat("cpu>").len(), flat("mem<2").len()), (6, 6));
+        assert!(flat("c:").is_empty(), "other words are only looked for");
     }
 
     #[test]

@@ -28,6 +28,8 @@ pub struct Table {
     stamp: Option<Stamp>,
     selected: Option<Key>,
     scroll_to: Option<usize>,
+    /// To be brought into view as soon as its row is known.
+    wanted: Option<Key>,
     /// The row under the pointer in the last frame.
     hover: Option<usize>,
     /// Where the user pulled the end of the list.
@@ -74,6 +76,7 @@ pub fn tables() -> [Table; 3] {
         stamp: None,
         selected: None,
         scroll_to: None,
+        wanted: None,
         hover: None,
         pulled: None,
     })
@@ -124,6 +127,10 @@ impl Table {
             let r = Request { layout, query, sort: self.sort, flipped: &self.flipped };
             self.rows = Arc::new(rows::build(&snap.procs, &r));
             self.stamp = Some(stamp);
+        }
+        if let Some(key) = self.wanted.take() {
+            self.scroll_to = self.rows.iter().position(|r| r.key == key);
+            self.selected = Some(key);
         }
     }
 }
@@ -470,6 +477,20 @@ pub fn views(ui: &mut Ui, p: &Palette, st: &mut State) {
     widgets::choice(ui, p, &mut st.cfg.view, &[(View::Grouped, "Apps"), (View::Tree, "Tree"), (View::Flat, "List")]);
 }
 
+/// Sorts like a click on the title of a column. Choosing the same one again turns the order around.
+pub fn sort_menu(ui: &mut Ui, st: &mut State, t: usize) {
+    let table = &mut st.tables[t];
+    for &c in table.cols {
+        if ui.selectable_label(table.sort.0 == c, title(c)).clicked() {
+            sort_by(&mut table.sort, c);
+        }
+    }
+}
+
+fn sort_by(sort: &mut (Col, bool), c: Col) {
+    *sort = if sort.0 == c { (c, !sort.1) } else { (c, numeric(c)) };
+}
+
 /// Who is signed in.
 pub fn sessions(ui: &mut Ui, p: &Palette, st: &State) {
     let all: Vec<String> = st.snap.sessions.iter().map(|s| format!("{}: {}, {}", s.user, s.state, s.kind)).collect();
@@ -519,7 +540,7 @@ fn header(ui: &mut Ui, p: &Palette, c: Col, total: Option<&Total>, sort: &mut (C
     }
     r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &label));
     if r.clicked() {
-        *sort = if on { (c, !sort.1) } else { (c, numeric(c)) };
+        sort_by(sort, c);
     }
     if total.is_some() || !hint(c).is_empty() {
         r.on_hover_ui(|ui| {
@@ -719,6 +740,11 @@ fn context_menu(ui: &mut Ui, st: &mut State, t: usize) {
         return;
     };
     let refs = || all.iter().map(Proc::to_ref);
+    // On Wayland no program may bring another one to the front.
+    #[cfg(target_os = "windows")]
+    if first.kind == ProcKind::App && ui.button("Switch to").clicked() {
+        st.act([Action::SwitchTo(all.iter().map(|p| p.pid).collect())]);
+    }
     if ui.button("End task").clicked() {
         end_selected(st, t);
     }
@@ -764,6 +790,12 @@ fn context_menu(ui: &mut Ui, st: &mut State, t: usize) {
         ui.ctx().copy_text(first.exe.to_string());
     }
     ui.separator();
+    if t != 2 && ui.button("Go to details").clicked() {
+        // A search for the group may leave out this process of it.
+        st.query.clear();
+        st.tables[2].wanted = Some(Key::Proc(first.pid, first.start));
+        st.page = Page::Details;
+    }
     if ui.button("Properties").clicked() {
         st.inspector.open(first.to_ref());
     }

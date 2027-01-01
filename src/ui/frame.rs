@@ -168,7 +168,7 @@ fn search(ui: &mut Ui, p: &Palette, st: &mut State, rect: Rect) {
             .align(Align2::LEFT_CENTER)
             .min_size(vec2(0.0, rect.height()))
             .desired_width(ui.available_width() - clear);
-        let r = ui.add(edit).on_hover_text("Name, user, PID or command line (Ctrl+F)");
+        let r = ui.add(edit).on_hover_text("Name, user, PID or command line (Ctrl+F)\nAlso cpu>5, mem>500 (MB), gpu>5, priority>8, user:name, status:suspended");
         if std::mem::take(&mut st.focus_search) {
             r.request_focus();
         }
@@ -274,6 +274,10 @@ fn more(ui: &mut Ui, p: &Palette, st: &mut State) {
                 st.cfg.interval_ms = ms;
                 st.engine.set_interval(ms);
             }
+        }
+        if let Some(t) = procs::table_index(st.page) {
+            ui.separator();
+            ui.menu_button("Sort by", |ui| procs::sort_menu(ui, st, t));
         }
         if matches!(st.page, Page::Details | Page::Performance) {
             ui.separator();

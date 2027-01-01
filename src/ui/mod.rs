@@ -273,6 +273,10 @@ impl State {
                     self.engine.shared.repaint();
                 }
                 Event::Done { action, result: Ok(note) } => {
+                    #[cfg(target_os = "windows")]
+                    if matches!(action, Action::SwitchTo(_)) {
+                        continue;
+                    }
                     if !matches!(action, Action::OpenLocation(_)) {
                         let note = if note.is_empty() { String::new() } else { format!(" ({note})") };
                         self.toast(format!("{}: done{note}", action.describe()), false);

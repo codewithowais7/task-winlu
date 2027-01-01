@@ -221,14 +221,21 @@ pub struct Gpu {
     pub name: String,
     pub driver: Option<String>,
     pub util: Option<f32>,
+    /// What its parts are doing, in percent.
+    pub engines: Vec<(&'static str, f32)>,
     pub vram_used: Option<u64>,
     pub vram_total: Option<u64>,
+    /// Memory of the computer that it uses, and may use.
+    pub shared_used: Option<u64>,
+    pub shared_total: Option<u64>,
     pub temp: Option<f32>,
     pub power_w: Option<f32>,
     pub power_limit_w: Option<f32>,
     pub fan: Option<f32>,
     pub core_mhz: Option<u32>,
     pub mem_mhz: Option<u32>,
+    /// What never changes, such as where it is plugged in.
+    pub facts: Vec<(&'static str, String)>,
     /// Powered down by the OS. Task Winlu leaves it that way.
     pub asleep: bool,
 }

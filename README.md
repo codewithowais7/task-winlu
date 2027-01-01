@@ -59,7 +59,7 @@ On other systems, [build it yourself](#build-it-yourself).
 | Page | What you get |
 |---|---|
 | Processes | Total CPU, memory, disk, network and GPU use above the columns. Point at one to see its last minute. Apps, tree or list view, search, sorting. End task, force kill, end tree, suspend, priority, CPU affinity, file location, properties |
-| Performance | CPU (overall, and per core with its temperature), memory, disks, network and GPU, from 60 seconds to 24 hours. Zoom, pan, hover values, CSV and JSON export |
+| Performance | CPU (overall, and per core with its temperature), memory, disks, network and GPU (3D, copy, video encode and decode, its own and shared memory), from 60 seconds to 24 hours. Zoom, pan, hover values, CSV and JSON export |
 | Startup apps | Turn programs on or off without deleting their entry |
 | Services | Start, stop, restart, enable and disable (systemd or Windows services) |
 | Users | Usage per signed-in user, expandable to processes |
@@ -77,10 +77,11 @@ Settings are in `~/.config/taskwinlu` or `%APPDATA%\Task Winlu\config`. History 
 - **Windows** was tested on one Windows 11 laptop with an Intel processor and an NVIDIA GPU, as a standard user and with administrator rights. A script has also used it on Windows Server 2025, with screens from 1366×768 to 1920×1080 and a display scaling of up to 175%. Not tested: Windows 10, other GPUs, several signed-in users, and whether the laptop's GPU really stays asleep.
 - **Ubuntu** was tested on the same laptop with Ubuntu 26.04 and GNOME 50 on Wayland. On 22.04 and 24.04, CI installs the package and opens the window, but nobody has tried the pages by hand there. Other desktops, such as KDE, and AMD GPUs are not tested.
 - **CPU temperature on Windows** needs a laptop with Intel's thermal driver. At first only administrators may read it, so Task Winlu asks once whether to allow it to everybody at this computer. That lets programs read this one sensor and nothing else, and the switch is under **Settings → Behaviour**. On other computers it is "–".
-- **The temperature of single cores** needs Linux and an Intel processor. Most AMD processors have one sensor for all cores together.
+- **The temperature of single cores** needs an Intel processor on Linux. On Windows it needs [MSI Afterburner](https://www.msi.com/Landing/afterburner/graphics-cards) to be open, with "CPU1 temperature" and so on switched on under its monitoring settings, because Windows has no way to read them without an extra driver in its kernel. Most AMD processors have one sensor for all cores together.
 - **System processes on Windows** show "–" for user and path unless Task Winlu runs as administrator.
 - **Per-process network** counts TCP only. Windows shows it to administrators only; Linux shows other users' processes to root only.
 - **Per-process disk on Windows** includes all reads and writes, such as pipes, because Windows does not separate them.
+- **The parts of a GPU**, such as 3D and copy, and shared memory come from Windows. On Linux, NVIDIA cards report video encode and decode, and others none.
 - **Intel GPUs on Linux** do not report utilization to normal users.
 - **Program icons on Linux** come from the PNG files of the icon theme. A program that ships only an SVG icon gets a plain symbol.
 - **On Wayland** a program cannot keep its window on top. Use the menu of the title bar. It cannot bring its window to the front either, so when you open Task Winlu again while it is minimized or behind other windows, it closes that window and opens a new one in front.

@@ -2,7 +2,7 @@
 
 use super::pdh::{Counter, Query, values};
 use super::registry::Key;
-use super::sensor::Sensor;
+use super::sensor;
 use super::sockets::Sockets;
 use super::{Handle, from_ptr, is_admin, narrow, wide};
 use crate::platform::{Collector, smbios};
@@ -109,8 +109,7 @@ pub struct Windows {
     /// Executable path to the product name in its version resource.
     titles: HashMap<Str, Option<Str>>,
     sockets: Sockets,
-    sensor: Option<Sensor>,
-    temp: Option<f32>,
+    temp: Result<Option<f32>, ()>,
     cores: Vec<(i64, i64)>,
     net_prev: HashMap<String, (u64, u64)>,
     disk_info: HashMap<String, DiskInfo>,
@@ -138,8 +137,7 @@ impl Windows {
             known: HashMap::new(),
             titles: HashMap::new(),
             sockets: Sockets::default(),
-            sensor: Sensor::processor(),
-            temp: None,
+            temp: Ok(None),
             cores: Vec::new(),
             net_prev: HashMap::new(),
             disk_info: HashMap::new(),
@@ -205,9 +203,10 @@ impl Windows {
         // processor, and on many computers they never change. The driver asks the firmware for more
         // than this, so every second time is enough.
         if self.round % 2 == 1 {
-            self.temp = self.sensor.as_ref().and_then(Sensor::celsius);
+            self.temp = sensor::celsius();
         }
-        c.temp = self.temp;
+        c.temp = self.temp.unwrap_or_default();
+        c.temp_locked = self.temp.is_err();
         // SAFETY: no preconditions.
         c.uptime = unsafe { GetTickCount64() } as f64 / 1000.0;
         c

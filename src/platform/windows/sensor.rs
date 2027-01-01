@@ -1,8 +1,10 @@
-//! The temperature of the processor, from the driver that Intel's laptops come with. Windows lets
-//! only administrators read it.
+//! The temperature of the processor, from the driver that Intel's laptops come with. At first
+//! Windows lets only administrators read it. One of them can allow it to everybody at the computer.
 
+use crate::telemetry::model::ActionError;
 use std::ffi::c_void;
-use windows_sys::Win32::Foundation::{ERROR_INSUFFICIENT_BUFFER, ERROR_SUCCESS};
+use windows_sys::Win32::Foundation::{ERROR_ACCESS_DENIED, ERROR_FILE_NOT_FOUND, ERROR_INSUFFICIENT_BUFFER, ERROR_SUCCESS};
+use windows_sys::Win32::System::Diagnostics::Etw::{EventAccessControl, EventAccessRemove, EventSecurityAddDACL};
 use windows_sys::core::GUID;
 
 // Every Windows has these, but no header describes them.
@@ -16,48 +18,60 @@ unsafe extern "system" {
 const QUERY: u32 = 1;
 /// `EsifDeviceInformation` in `root\wmi`.
 const PROCESSOR: GUID = GUID::from_u128(0xab27db29_db25_42e6_a3e7_28bd46bdb999);
+/// The SID S-1-5-4, `INTERACTIVE`: whoever has signed in at the computer.
+const INTERACTIVE: [u8; 12] = [1, 1, 0, 0, 0, 0, 0, 5, 4, 0, 0, 0];
 
-pub struct Sensor(*mut c_void);
-
-// SAFETY: it is a handle of the process, which belongs to no thread, and only one place uses it.
-unsafe impl Send for Sensor {}
-
-impl Drop for Sensor {
-    fn drop(&mut self) {
-        // SAFETY: only built around a block opened below.
-        unsafe { WmiCloseBlock(self.0) };
+/// The temperature, or `Err` when this program may not read it.
+pub fn celsius() -> Result<Option<f32>, ()> {
+    match read(&PROCESSOR) {
+        Ok(data) => Ok(processor_celsius(&data)),
+        Err(ERROR_ACCESS_DENIED) => Err(()),
+        Err(_) => Ok(None),
     }
 }
 
-impl Sensor {
-    /// `None` without this driver or without the rights.
-    pub fn processor() -> Option<Self> {
-        Self::open(&PROCESSOR)
+/// Whether everybody at the computer may read the temperature, and nothing but read it. Without
+/// that, Windows goes by its own rules again.
+pub fn allow(on: bool) -> Result<(), ActionError> {
+    // SAFETY: both pointers are to constants, and the SID is a whole one.
+    let code = unsafe {
+        if on {
+            EventAccessControl(&PROCESSOR, EventSecurityAddDACL as u32, INTERACTIVE.as_ptr().cast_mut().cast(), QUERY, true)
+        } else {
+            EventAccessRemove(&PROCESSOR)
+        }
+    };
+    match code {
+        ERROR_SUCCESS => Ok(()),
+        ERROR_FILE_NOT_FOUND if !on => Ok(()),
+        code => Err(super::error(code)),
     }
+}
 
-    fn open(guid: &GUID) -> Option<Self> {
-        let mut block = std::ptr::null_mut();
-        // SAFETY: both pointers are to live locals.
-        (unsafe { WmiOpenBlock(guid, QUERY, &raw mut block) } == ERROR_SUCCESS).then_some(Self(block))
-    }
-
-    fn read(&self) -> Option<Vec<u8>> {
-        // Aligned for the numbers in it.
-        let mut buf = vec![0u64; 1024];
-        loop {
-            let mut size = (buf.len() * 8) as u32;
-            // SAFETY: the buffer is passed with its own size.
-            match unsafe { WmiQueryAllDataW(self.0, &raw mut size, buf.as_mut_ptr().cast()) } {
-                ERROR_SUCCESS => return Some(buf.iter().flat_map(|v| v.to_le_bytes()).collect()),
-                ERROR_INSUFFICIENT_BUFFER if size as usize > buf.len() * 8 && size < 1 << 20 => buf.resize(size as usize / 8 + 1, 0),
-                _ => return None,
-            }
+fn read(guid: &GUID) -> Result<Vec<u8>, u32> {
+    let mut block = std::ptr::null_mut();
+    // Aligned for the numbers in it.
+    let mut buf = vec![0u64; 1024];
+    // SAFETY: the pointers are to live locals, the buffer is passed with its own size, and the block
+    // is closed once.
+    unsafe {
+        let code = WmiOpenBlock(guid, QUERY, &raw mut block);
+        if code != ERROR_SUCCESS {
+            return Err(code);
+        }
+        let mut size = (buf.len() * 8) as u32;
+        let mut code = WmiQueryAllDataW(block, &raw mut size, buf.as_mut_ptr().cast());
+        if code == ERROR_INSUFFICIENT_BUFFER && size < 1 << 20 {
+            buf.resize(size as usize / 8 + 1, 0);
+            size = (buf.len() * 8) as u32;
+            code = WmiQueryAllDataW(block, &raw mut size, buf.as_mut_ptr().cast());
+        }
+        WmiCloseBlock(block);
+        if code != ERROR_SUCCESS {
+            return Err(code);
         }
     }
-
-    pub fn celsius(&self) -> Option<f32> {
-        processor_celsius(&self.read()?)
-    }
+    Ok(buf.iter().flat_map(|v| v.to_le_bytes()).collect())
 }
 
 fn processor_celsius(data: &[u8]) -> Option<f32> {
@@ -141,12 +155,8 @@ mod tests {
 
     #[test]
     fn windows_answers_in_this_layout() {
-        // The tables of the firmware, which every computer has. They need the same rights.
-        let tables = Sensor::open(&GUID::from_u128(0x8f680850_a584_11d1_bf38_00a0c9062910));
-        let Some(data) = tables.and_then(|t| t.read()) else {
-            assert!(!super::super::is_admin(), "an administrator may read them");
-            return;
-        };
+        // The tables of the firmware, which every computer has and everybody may read.
+        let data = read(&GUID::from_u128(0x8f680850_a584_11d1_bf38_00a0c9062910)).unwrap();
         let all = instances(&data);
         assert!(!all.is_empty() && !all[0].0.is_empty() && all[0].1.len() > 100, "{:?}", all.iter().map(|i| (&i.0, i.1.len())).collect::<Vec<_>>());
     }

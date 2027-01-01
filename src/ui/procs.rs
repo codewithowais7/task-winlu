@@ -24,6 +24,8 @@ pub struct Table {
     flipped: HashSet<Key>,
     /// Counts changes of `flipped`, to notice when `rows` is stale.
     flips: u64,
+    /// The rows before the last change of `flipped`. The ones that came fade in.
+    before: HashSet<Key>,
     rows: Arc<Vec<Row>>,
     stamp: Option<Stamp>,
     selected: Option<Key>,
@@ -66,12 +68,77 @@ const DETAILS: &[Col] = &[
     Col::Cmd,
 ];
 
+/// The columns of Details that the user wants, in their order. The name always stands first.
+fn chosen(titles: &[String]) -> Vec<Col> {
+    if titles.is_empty() {
+        return DETAILS.to_vec();
+    }
+    // Another version, or the other system, may have saved a column that is not known here.
+    let others = titles.iter().filter_map(|t| DETAILS[1..].iter().find(|c| title(**c) == t));
+    [Col::Name].iter().chain(others).copied().collect()
+}
+
+fn titles(cols: &[Col]) -> Vec<String> {
+    cols.iter().map(|c| title(*c).to_owned()).collect()
+}
+
+/// Shows a column of Details or hides it. One that comes back stands where it usually does.
+fn switch_column(cols: &mut Vec<Col>, c: Col) {
+    if let Some(at) = cols.iter().position(|x| *x == c) {
+        cols.remove(at);
+        return;
+    }
+    let after = DETAILS.iter().skip_while(|x| **x != c).skip(1).find_map(|next| cols.iter().position(|x| x == next));
+    cols.insert(after.unwrap_or(cols.len()), c);
+}
+
+/// Which columns Details has.
+pub fn columns(ui: &mut Ui, chosen_now: &mut Vec<String>) {
+    let mut cols = chosen(chosen_now);
+    egui::Grid::new("columns").spacing(vec2(24.0, 4.0)).show(ui, |ui| {
+        for (i, c) in DETAILS[1..].iter().enumerate() {
+            if ui.checkbox(&mut cols.contains(c), title(*c)).changed() {
+                switch_column(&mut cols, *c);
+                *chosen_now = titles(&cols);
+            }
+            if i % 3 == 2 {
+                ui.end_row();
+            }
+        }
+    });
+}
+
+/// What can be done with one column of Details. `true` to choose from all of them.
+fn column_menu(ui: &mut Ui, c: Col, chosen_now: &mut Vec<String>) -> bool {
+    let mut cols = chosen(chosen_now);
+    let at = cols.iter().position(|x| *x == c).unwrap_or(0);
+    let last = cols.len() - 1;
+    if c != Col::Name {
+        let mut done = true;
+        if ui.add_enabled(at > 1, egui::Button::new("Move left")).clicked() {
+            cols.swap(at, at - 1);
+        } else if ui.add_enabled(at < last, egui::Button::new("Move right")).clicked() {
+            cols.swap(at, at + 1);
+        } else if ui.button("Hide").clicked() {
+            cols.remove(at);
+        } else {
+            done = false;
+        }
+        if done {
+            *chosen_now = titles(&cols);
+        }
+        ui.separator();
+    }
+    ui.button("Choose columns\u{2026}").clicked()
+}
+
 pub fn tables() -> [Table; 3] {
     [PROCESSES, USERS, DETAILS].map(|cols| Table {
         cols,
         sort: (Col::Cpu, true),
         flipped: HashSet::new(),
         flips: 0,
+        before: HashSet::new(),
         rows: Arc::default(),
         stamp: None,
         selected: None,
@@ -110,6 +177,7 @@ impl Table {
             self.flipped.insert(key.clone());
         }
         self.flips += 1;
+        self.before = self.rows.iter().map(|r| r.key.clone()).collect();
     }
 
     pub fn set_open(&mut self, open: bool) {
@@ -347,14 +415,20 @@ pub fn show(ui: &mut Ui, p: &Palette, st: &mut State, t: usize) {
 
     let page = ui.max_rect();
     let hover = table.hover.take();
-    let cols = if live { fitting(table.cols, page.width()) } else { table.cols.to_vec() };
+    let cols = if live { fitting(table.cols, page.width()) } else { chosen(&st.cfg.columns) };
     let is_section = |r: &Row| matches!(r.key, Key::Section(_));
+    let unfold = if table.before.is_empty() { 1.0 } else { motion::appear(ui.ctx(), egui::Id::unique(("unfold", t, table.flips)), 0.16) };
+    if unfold >= 1.0 {
+        table.before.clear();
+    }
+    let (columns, mut choose) = (&mut st.cfg.columns, false);
     ui.scope(|ui| {
         let wide = egui::ScrollArea::horizontal().auto_shrink(false).show(ui, |ui| {
             ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
             ui.visuals_mut().table.cell_margin = egui::Margin::ZERO;
             let mut b = TableBuilder::new(ui)
-                .id_salt(("processes", t))
+                // The widths belong to the columns, not to their places.
+                .id_salt(("processes", t, (!live).then_some(&cols)))
                 .sense(Sense::click())
                 .resizable(true)
                 .auto_shrink(false)
@@ -371,7 +445,12 @@ pub fn show(ui: &mut Ui, p: &Palette, st: &mut State, t: usize) {
             let body = b.header(if live { HEAD } else { 34.0 }, |mut h| {
                 for &c in &cols {
                     let total = totals.iter().find(|x| live && x.col == c);
-                    h.col(|ui| header(ui, p, c, total, &mut table.sort));
+                    h.col(|ui| {
+                        let r = header(ui, p, c, total, &mut table.sort);
+                        if !live {
+                            Popup::context_menu(&r).style(theme::menu).show(|ui| choose |= column_menu(ui, c, columns));
+                        }
+                    });
                 }
             })
             .body(|body| {
@@ -381,10 +460,14 @@ pub fn show(ui: &mut Ui, p: &Palette, st: &mut State, t: usize) {
                     let r = &list[i];
                     let selected = table.selected.as_ref() == Some(&r.key);
                     line.set_selected(selected);
+                    let fresh = unfold < 1.0 && !table.before.contains(&r.key);
                     let proc = r.index.map(|i| &snap.procs[i]);
                     let veil = widgets::row_veil(p, selected, hover == Some(i) && !is_section(r));
                     for &c in &cols {
                         line.col(|ui| {
+                            if fresh {
+                                ui.multiply_opacity(unfold);
+                            }
                             if c == Col::Name {
                                 widgets::row_back(ui, page, veil);
                                 name_cell(ui, p, r, &snap, folds.then_some(titled), thumbs, &mut flip);
@@ -426,6 +509,9 @@ pub fn show(ui: &mut Ui, p: &Palette, st: &mut State, t: usize) {
     });
     if table.hover != hover {
         ui.ctx().request_repaint();
+    }
+    if choose {
+        st.dialog = Some(Dialog::Columns);
     }
 
     if list.is_empty() {
@@ -480,11 +566,14 @@ pub fn views(ui: &mut Ui, p: &Palette, st: &mut State) {
 /// Sorts like a click on the title of a column. Choosing the same one again turns the order around.
 pub fn sort_menu(ui: &mut Ui, st: &mut State, t: usize) {
     let table = &mut st.tables[t];
-    for &c in table.cols {
-        if ui.selectable_label(table.sort.0 == c, title(c)).clicked() {
-            sort_by(&mut table.sort, c);
+    let room = ui.ctx().content_rect().height() * 0.6;
+    egui::ScrollArea::vertical().max_height(room).show(ui, |ui| {
+        for &c in table.cols {
+            if ui.selectable_label(table.sort.0 == c, title(c)).clicked() {
+                sort_by(&mut table.sort, c);
+            }
         }
-    }
+    });
 }
 
 fn sort_by(sort: &mut (Col, bool), c: Col) {
@@ -509,7 +598,7 @@ fn edge(ui: &Ui, p: &Palette) {
 }
 
 /// A column title that sorts. Columns with a `total` also show it for the whole machine.
-fn header(ui: &mut Ui, p: &Palette, c: Col, total: Option<&Total>, sort: &mut (Col, bool)) {
+fn header(ui: &mut Ui, p: &Palette, c: Col, total: Option<&Total>, sort: &mut (Col, bool)) -> egui::Response {
     let on = sort.0 == c;
     let all = ui.max_rect();
     let r = in_view(ui, title(c), Sense::click());
@@ -542,16 +631,17 @@ fn header(ui: &mut Ui, p: &Palette, c: Col, total: Option<&Total>, sort: &mut (C
     if r.clicked() {
         sort_by(sort, c);
     }
-    if total.is_some() || !hint(c).is_empty() {
-        r.on_hover_ui(|ui| {
-            if let Some(t) = total {
-                ui.label(RichText::new(&t.detail).color(p.text));
-                let (graph, _) = ui.allocate_exact_size(vec2(240.0, 56.0), Sense::hover());
-                widgets::sparkline(ui, p, graph, &t.trend, t.top);
-            }
-            ui.label(RichText::new(hint(c)).small().color(p.muted));
-        });
+    if total.is_none() && hint(c).is_empty() {
+        return r;
     }
+    r.on_hover_ui(|ui| {
+        if let Some(t) = total {
+            ui.label(RichText::new(&t.detail).color(p.text));
+            let (graph, _) = ui.allocate_exact_size(vec2(240.0, 56.0), Sense::hover());
+            widgets::sparkline(ui, p, graph, &t.trend, t.top);
+        }
+        ui.label(RichText::new(hint(c)).small().color(p.muted));
+    })
 }
 
 /// The chevron that opens and closes a row. `at` is where it is drawn and where it can be hit.
@@ -817,6 +907,22 @@ mod tests {
         }
     }
 
+    #[test]
+    fn details_shows_the_columns_that_were_chosen() {
+        assert_eq!(chosen(&[]), DETAILS);
+        let saved = ["Command line", "PID", "Something of the next version"].map(String::from);
+        assert_eq!(chosen(&saved), [Col::Name, Col::Cmd, Col::Pid]);
+        // Without any other column, the name is left, and not everything again.
+        assert_eq!(chosen(&titles(&[Col::Name])), [Col::Name]);
+        let mut cols = vec![Col::Name, Col::Path, Col::Pid];
+        for c in [Col::Pid, Col::User, Col::Cmd] {
+            switch_column(&mut cols, c);
+        }
+        assert_eq!(cols, [Col::Name, Col::User, Col::Path, Col::Cmd]);
+        let names: HashSet<_> = titles(DETAILS).into_iter().collect();
+        assert_eq!(names.len(), DETAILS.len(), "two columns with one title cannot be told apart");
+    }
+
     fn a_thread_of_the_kernel() -> (Row, Proc) {
         let p = Proc {
             pid: 2,
@@ -868,7 +974,7 @@ mod tests {
         let (short, whole) = (f::moment(p.started, p.started), f::stamp(p.started));
         assert_eq!(shown(&short, &whole, &|ui| cell(ui, &pal, Col::Started, &r, Some(&p), p.started)), [true, false], "a cell");
         let c = Col::Rss;
-        assert_eq!(shown(title(c), hint(c), &|ui| header(ui, &pal, c, None, &mut (Col::Cpu, true))), [true, false], "a title");
+        assert_eq!(shown(title(c), hint(c), &|ui| _ = header(ui, &pal, c, None, &mut (Col::Cpu, true))), [true, false], "a title");
     }
 
     #[test]

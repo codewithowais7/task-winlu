@@ -64,15 +64,19 @@ pub fn gpu_probe() -> Box<dyn GpuProbe> {
 }
 
 pub fn is_admin() -> bool {
-    token_number(TokenElevation).is_some_and(|on| on != 0)
+    // SAFETY: this handle of the own process is always valid.
+    unsafe { token_number(GetCurrentProcess(), TokenElevation) }.is_some_and(|on| on != 0)
 }
 
-/// One number about the rights of this program.
-fn token_number(what: TOKEN_INFORMATION_CLASS) -> Option<u32> {
+/// One number about the rights of a program.
+///
+/// # Safety
+/// `process` must be a live process handle.
+unsafe fn token_number(process: HANDLE, what: TOKEN_INFORMATION_CLASS) -> Option<u32> {
     // SAFETY: the token handle is owned here, and the buffer has the size that is passed.
     unsafe {
         let mut token = std::ptr::null_mut();
-        if OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &raw mut token) == 0 {
+        if OpenProcessToken(process, TOKEN_QUERY, &raw mut token) == 0 {
             return None;
         }
         let token = Handle(token);

@@ -2,6 +2,15 @@
 
 What changes for the people who use Task Winlu. Versions follow [Semantic Versioning](https://semver.org).
 
+## Next
+
+- **More in Details:** the CPU affinity of each process, what it reads and writes per second and how often, and on Windows its handles, its commit size and the name of its priority.
+- **Your own columns in Details.** Right-click the title of a column to move or hide it, or pick from all of them under **… → Choose columns**.
+- **The search understands numbers**, such as `cpu>5` or `mem>500`, and `user:` and `status:`.
+- **Right-click a program** to go to its line in Details and, on Windows, to switch to its window.
+- **Properties** list the threads and, on Windows, the account with its domain, administrator rights, and whether the program is a 32-bit one.
+- **Sort by** is also in the menu **…**, and rows that open fade in.
+
 ## 0.4.0
 
 - **Updates inside the app.** **Download** gets the new version, and **Install and restart** puts it in the place of the old one. No more second copy among your downloads. It works from this version on: to get here from an older one, download it once more by hand.

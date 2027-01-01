@@ -85,7 +85,9 @@ pub fn make_way() {
 /// Whether the user let this copy of the program run as administrator. What it starts would be one
 /// as well. Where Windows never asks, all programs are alike.
 fn raised() -> bool {
-    token_number(TokenElevationType) == Some(TokenElevationTypeFull as u32)
+    // SAFETY: this handle of the own process is always valid.
+    let kind = unsafe { token_number(GetCurrentProcess(), TokenElevationType) };
+    kind == Some(TokenElevationTypeFull as u32)
 }
 
 fn own_command() -> Result<String, ActionError> {

@@ -515,13 +515,15 @@ fn describe(pid: u32) -> (String, String, String) {
         } else {
             String::new()
         };
-        (exe, cmd, account(h.0).unwrap_or_default())
+        (exe, cmd, account(h.0).map(|a| a.1).unwrap_or_default())
     }
 }
 
+/// The domain or computer, and the name there.
+///
 /// # Safety
 /// `process` must be a live process handle.
-unsafe fn account(process: HANDLE) -> Option<String> {
+pub unsafe fn account(process: HANDLE) -> Option<(String, String)> {
     // SAFETY: the token is owned here; the SID points into `buf`, which outlives its use.
     unsafe {
         let mut token = std::ptr::null_mut();
@@ -546,7 +548,7 @@ unsafe fn account(process: HANDLE) -> Option<String> {
             &raw mut b,
             &raw mut kind,
         );
-        (ok != 0).then(|| narrow(&name))
+        (ok != 0).then(|| (narrow(&domain), narrow(&name)))
     }
 }
 

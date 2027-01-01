@@ -63,7 +63,7 @@ impl Control for LinuxControl {
     }
 
     fn inspect(&self, p: &ProcRef) -> Result<Details, ActionError> {
-        let st = stat_of(p.pid).filter(|s| s.start == p.start).ok_or(ActionError::Gone)?;
+        stat_of(p.pid).filter(|s| s.start == p.start).ok_or(ActionError::Gone)?;
         let dir = PathBuf::from(format!("/proc/{}", p.pid));
         let mut d = Details { files_label: "Open files", ..Details::default() };
         let status = read(dir.join("status")).unwrap_or_default();
@@ -113,7 +113,17 @@ impl Control for LinuxControl {
         d.files.sort_by_key(|f| f.split(' ').next().and_then(|n| n.parse::<u32>().ok()));
         let logical = std::thread::available_parallelism().map_or(1, usize::from).max(online_cpus());
         d.affinity = super::collect::affinity(p.pid, logical).unwrap_or_default();
-        d.facts.push(("Threads", st.threads.to_string()));
+        // SAFETY: no memory preconditions.
+        let tick = unsafe { libc::sysconf(libc::_SC_CLK_TCK) } as f64;
+        let mut threads: Vec<(u32, String)> = list(dir.join("task"))
+            .filter_map(|t| {
+                let (id, s) = (file_name(&t).parse().ok()?, super::parse_stat(&read(t.join("stat"))?)?);
+                let state = super::collect::state(s.state).label();
+                Some((id, format!("{id}  {}  {state}, {:.1} s of CPU time", s.comm, s.ticks as f64 / tick)))
+            })
+            .collect();
+        threads.sort_unstable();
+        d.threads = threads.into_iter().map(|t| t.1).collect();
         Ok(d)
     }
 
@@ -548,6 +558,7 @@ mod tests {
         let d = LinuxControl.inspect(&p).unwrap();
         assert_eq!(d.affinity, cores);
         assert!(!d.env.is_empty() && !d.memory.is_empty());
+        assert!(matches!(&d.threads[..], [one] if one.starts_with(&p.pid.to_string()) && one.contains("Sleeping")), "{:?}", d.threads);
         LinuxControl.run(&Action::ForceKill(p)).unwrap();
         c.wait().unwrap();
     }

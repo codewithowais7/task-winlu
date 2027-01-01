@@ -327,14 +327,7 @@ impl Linux {
                 icon: k.icon.clone(),
                 cmd: k.cmd.clone(),
                 user: k.user.clone(),
-                state: match st.state {
-                    b'R' => ProcState::Running,
-                    b'D' => ProcState::DiskWait,
-                    b'T' | b't' => ProcState::Suspended,
-                    b'Z' | b'X' => ProcState::Zombie,
-                    b'I' => ProcState::Idle,
-                    _ => ProcState::Sleeping,
-                },
+                state: state(st.state),
                 cpu: (st.ticks.saturating_sub(k.ticks) as f64 / capacity * 100.0).min(100.0) as f32,
                 mem: st.rss_pages.saturating_sub(shared) * self.page,
                 rss: st.rss_pages * self.page,
@@ -413,6 +406,17 @@ fn parse_cpu_line(l: &str) -> Option<(u64, u64)> {
 fn parse_io(s: &str) -> Option<Io> {
     let get = |k: &str| s.lines().find_map(|l| l.strip_prefix(k)?.trim().parse().ok());
     Some([get("read_bytes:")?, get("write_bytes:")?, get("syscr:")?, get("syscw:")?])
+}
+
+pub fn state(letter: u8) -> ProcState {
+    match letter {
+        b'R' => ProcState::Running,
+        b'D' => ProcState::DiskWait,
+        b'T' | b't' => ProcState::Suspended,
+        b'Z' | b'X' => ProcState::Zombie,
+        b'I' => ProcState::Idle,
+        _ => ProcState::Sleeping,
+    }
 }
 
 /// Which of the `logical` processors a process may run on.

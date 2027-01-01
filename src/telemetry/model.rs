@@ -342,6 +342,8 @@ pub struct Details {
     pub files_label: &'static str,
     pub files: Vec<String>,
     pub affinity: Vec<bool>,
+    /// One line for each: number, name, and what it has done.
+    pub threads: Vec<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

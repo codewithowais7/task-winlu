@@ -2,7 +2,7 @@
 
 use super::icons::{self, Icon};
 use super::theme::{BODY, EDGE, INSET, Palette, ROUND, strong};
-use super::{Page, State, export, format as f, inspector, lists, motion, performance, procs, theme, widgets};
+use super::{Dialog, Page, State, export, format as f, inspector, lists, motion, performance, procs, theme, widgets};
 use eframe::egui::{self, Align, Align2, CornerRadius, FontId, Layout, Margin, Mesh, Rect, RichText, Sense, Shape, Stroke, StrokeKind, Ui, pos2, vec2};
 
 pub const PAGES: [(Page, &str, Icon); 7] = [
@@ -278,6 +278,9 @@ fn more(ui: &mut Ui, p: &Palette, st: &mut State) {
         if let Some(t) = procs::table_index(st.page) {
             ui.separator();
             ui.menu_button("Sort by", |ui| procs::sort_menu(ui, st, t));
+            if st.page == Page::Details && ui.button("Choose columns\u{2026}").clicked() {
+                st.dialog = Some(Dialog::Columns);
+            }
         }
         if matches!(st.page, Page::Details | Page::Performance) {
             ui.separator();

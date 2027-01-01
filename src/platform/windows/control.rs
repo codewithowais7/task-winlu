@@ -16,7 +16,10 @@ use windows_sys::Win32::System::Diagnostics::ToolHelp::*;
 use windows_sys::Win32::System::ProcessStatus::*;
 use windows_sys::Win32::System::Registry::{HKEY, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE};
 use windows_sys::Win32::System::Services::*;
-use windows_sys::Win32::System::SystemInformation::GetSystemTimeAsFileTime;
+use windows_sys::Win32::Security::TokenElevation;
+use windows_sys::Win32::System::SystemInformation::{
+    GetSystemTimeAsFileTime, IMAGE_FILE_MACHINE_AMD64, IMAGE_FILE_MACHINE_ARM64, IMAGE_FILE_MACHINE_UNKNOWN,
+};
 use windows_sys::Win32::System::Threading::*;
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
@@ -116,10 +119,27 @@ impl Control for WindowsControl {
             if let Some((label, _)) = super::PRIORITIES.iter().find(|x| x.1 == class) {
                 d.facts.push(("Priority class", (*label).into()));
             }
+            if let Some((domain, name)) = super::collect::account(h.0) {
+                d.facts.push(("Account", format!(r"{domain}\{name}")));
+            }
+            if let Some(on) = super::token_number(h.0, TokenElevation) {
+                d.facts.push(("Administrator rights", if on != 0 { "Yes" } else { "No" }.into()));
+            }
+            let (mut program, mut computer) = (0, 0);
+            if IsWow64Process2(h.0, &raw mut program, &raw mut computer) != 0 {
+                // Nothing stands for a program that is made for this kind of processor.
+                let kind = match if program == IMAGE_FILE_MACHINE_UNKNOWN { computer } else { program } {
+                    IMAGE_FILE_MACHINE_AMD64 => "64-bit",
+                    IMAGE_FILE_MACHINE_ARM64 => "64-bit (ARM)",
+                    _ => "32-bit",
+                };
+                d.facts.push(("Made for", kind.into()));
+            }
             if GetProcessAffinityMask(h.0, &raw mut mask, &raw mut system) != 0 && system != 0 {
                 d.affinity = (0..usize::BITS - system.leading_zeros()).map(|i| mask >> i & 1 == 1).collect();
             }
         }
+        d.threads = threads(p.pid);
         match open(p, PROCESS_VM_READ) {
             Ok(h) => {
                 // SAFETY: live handle with read access.
@@ -300,6 +320,49 @@ fn close_windows(pid: u32) -> u32 {
     // SAFETY: the callback only runs during this call.
     unsafe { EnumWindows(Some(each), (&raw mut s) as LPARAM) };
     s.found
+}
+
+fn threads(pid: u32) -> Vec<String> {
+    let mut all = Vec::new();
+    // SAFETY: the handles are owned, the entry carries its own size, and the outputs are live locals.
+    unsafe {
+        let snap = Handle(CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0));
+        let mut e = THREADENTRY32 { dwSize: size_of::<THREADENTRY32>() as u32, ..Default::default() };
+        let mut more = Thread32First(snap.0, &raw mut e);
+        while more != 0 {
+            if e.th32OwnerProcessID == pid {
+                all.push((e.th32ThreadID, e.tpBasePri));
+            }
+            more = Thread32Next(snap.0, &raw mut e);
+        }
+    }
+    all.sort_unstable();
+    all.into_iter().map(|(id, priority)| thread(id, priority)).collect()
+}
+
+fn thread(id: u32, priority: i32) -> String {
+    let (mut text, mut name) = (format!("{id}  priority {priority}"), std::ptr::null_mut());
+    let mut t = [FILETIME::default(); 4];
+    // SAFETY: the handle is owned, and Windows hands over the name, which is freed once.
+    unsafe {
+        let h = Handle(OpenThread(THREAD_QUERY_LIMITED_INFORMATION, 0, id));
+        if h.0.is_null() {
+            return text;
+        }
+        let [created, exited, kernel, user] = &mut t;
+        if GetThreadTimes(h.0, created, exited, kernel, user) != 0 {
+            let ticks: u64 = t[2..].iter().map(|t| u64::from(t.dwHighDateTime) << 32 | u64::from(t.dwLowDateTime)).sum();
+            text += &format!(", {:.1} s of CPU time", ticks as f64 / 1e7);
+        }
+        if GetThreadDescription(h.0, &raw mut name) >= 0 && !name.is_null() {
+            let name_text = from_ptr(name);
+            LocalFree(name.cast());
+            if !name_text.is_empty() {
+                text += &format!("  {name_text}");
+            }
+        }
+    }
+    text
 }
 
 fn switch_to(pids: &[u32]) -> Result<(), ActionError> {
@@ -574,6 +637,10 @@ mod tests {
         let d = WindowsControl.inspect(&p).unwrap();
         assert_eq!(d.affinity.iter().filter(|x| **x).count(), 1);
         assert!(d.facts.iter().any(|f| f.1 == "Below normal"));
+        for (fact, sign) in [("Made for", "64-bit"), ("Account", "\\"), ("Administrator rights", "")] {
+            assert!(d.facts.iter().any(|f| f.0 == fact && f.1.contains(sign)), "{fact}: {:?}", d.facts);
+        }
+        assert!(d.threads[0].contains("CPU time"), "{:?}", d.threads);
         assert!(d.env.iter().any(|e| e.to_uppercase().starts_with("PATH=")), "{:?}", d.env);
         let mut other = p.clone();
         other.start += 1;

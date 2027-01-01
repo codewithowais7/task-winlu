@@ -75,6 +75,13 @@ fn disable() -> Result<(), ActionError> {
     set_entry(ENTRY, None)
 }
 
+/// Ends the helper, which keeps the file of this program in use. `shortcut` starts it again.
+pub fn make_way() {
+    if !raised() {
+        stop(HELPER);
+    }
+}
+
 /// Whether the user let this copy of the program run as administrator. What it starts would be one
 /// as well. Where Windows never asks, all programs are alike.
 fn raised() -> bool {
@@ -126,7 +133,7 @@ fn start() -> Result<(), ActionError> {
     Err(ActionError::Other(format!("the helper for {SHORTCUT} does not start")))
 }
 
-fn quiet(exe: &Path) -> Command {
+pub fn quiet(exe: &Path) -> Command {
     let mut c = Command::new(exe);
     c.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
     // Its folder can then be renamed or removed while the program runs.

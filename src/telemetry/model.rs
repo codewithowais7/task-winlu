@@ -3,6 +3,7 @@
 
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
+use std::path::PathBuf;
 
 pub type Str = Arc<str>;
 
@@ -331,8 +332,10 @@ pub enum Action {
     SetPriority(ProcRef, i32),
     SetAffinity(ProcRef, Vec<bool>),
     OpenLocation(String),
-    /// Shows where the newest version is.
+    /// Downloads the newest version.
     GetUpdate,
+    /// Puts the downloaded file in the place of this program.
+    InstallUpdate(PathBuf),
     /// Whether the keys in `platform::SHORTCUT` open Task Winlu.
     SetShortcut(bool),
     Startup(StartupItem, bool),
@@ -351,7 +354,8 @@ impl Action {
             Self::SetPriority(r, _) => format!("Set priority of {}", p(r)),
             Self::SetAffinity(r, _) => format!("Set CPU affinity of {}", p(r)),
             Self::OpenLocation(_) => "Open file location".into(),
-            Self::GetUpdate => "Open the download page".into(),
+            Self::GetUpdate => "Download the new version".into(),
+            Self::InstallUpdate(_) => "Install the new version".into(),
             Self::SetShortcut(_) => "Change the shortcut".into(),
             Self::Startup(i, true) => format!("Enable {}", i.name),
             Self::Startup(i, false) => format!("Disable {}", i.name),

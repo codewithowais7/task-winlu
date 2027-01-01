@@ -2,6 +2,10 @@
 
 What changes for the people who use Task Winlu. Versions follow [Semantic Versioning](https://semver.org).
 
+## Next
+
+- **Updates inside the app.** **Download** gets the new version, and **Install and restart** puts it in the place of the old one. No more second copy among your downloads. It works from this version on: to get here from an older one, download it once more by hand.
+
 ## 0.3.0
 
 - **The temperature of each core.** On Ubuntu with an Intel processor, **Performance → CPU → Per core** shows it next to the load. Windows and most AMD processors do not report it.

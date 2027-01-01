@@ -14,7 +14,7 @@ A task manager for Windows and Ubuntu that remembers the last 24 hours. It is a 
 
 Download the newest version from the [Releases page](https://github.com/codewithowais7/task-winlu/releases/latest). It is for computers with a 64-bit Intel or AMD processor.
 
-**Windows 11:** open `taskwinlu_…_windows.exe`. There is nothing to install. The file is not signed, so Windows may warn at first: choose **More info**, then **Run anyway**. Edge may ask before that whether to keep the download: choose **Keep**, then **Keep anyway**.
+**Windows 11:** open `taskwinlu_…_windows.exe`. There is nothing to install, so keep it in a folder where it can stay. The file is not signed, so Windows may warn at first: choose **More info**, then **Run anyway**. Edge may ask before that whether to keep the download: choose **Keep**, then **Keep anyway**.
 
 **Ubuntu 22.04 or newer:** open a terminal in the folder with the download and run
 
@@ -35,7 +35,7 @@ If the keys already have another use, Task Winlu leaves them alone. The switch i
 
 On other systems, [build it yourself](#build-it-yourself).
 
-**New versions:** when there is one, Task Winlu says so in the corner of the window, and **Download** opens the page above. To find out, it asks GitHub for the number of the latest version, at the start and then once a day. As with every visit to a website, GitHub sees your internet address, but the app adds nothing about you or your computer. It downloads and installs nothing by itself. Turn it off under **Settings → About**. On Ubuntu it needs `curl` or `wget`.
+**New versions:** when there is one, Task Winlu says so in the corner of the window, and **Download** gets it. Then **Install and restart** puts it in the place of the old one. On Ubuntu that asks for your password, as for every package. On Windows the file is called `taskwinlu.exe` from then on, without a number. Where Task Winlu cannot replace itself, the page above opens instead. To find out, it asks GitHub for the number of the latest version, at the start and then once a day. As with every visit to a website, GitHub sees your internet address, but the app adds nothing about you or your computer. It downloads and installs nothing until you say so, and checks every download against the checksum from GitHub. Turn it off under **Settings → About**. On Ubuntu it needs `curl` or `wget`.
 
 ## What makes it different
 

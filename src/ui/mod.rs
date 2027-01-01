@@ -58,6 +58,9 @@ enum Dialog {
     Licences,
 }
 
+/// Stands in the corner as long as the download runs.
+const LOADING: &str = "Downloading the new version\u{2026}";
+
 struct Toast {
     text: String,
     error: bool,
@@ -101,6 +104,8 @@ pub struct State {
     updates: Updates,
     /// `None` until the desktop has answered.
     shortcut: Option<Shortcut>,
+    /// The new version, to start when this one has ended.
+    pub restart: Option<std::path::PathBuf>,
     /// Of the window before this one: its size, and whether it filled the screen.
     pub size: Option<(egui::Vec2, bool)>,
 }
@@ -135,6 +140,7 @@ impl State {
             toasts: Vec::new(),
             updates: Updates::default(),
             shortcut: None,
+            restart: None,
             size: None,
         };
         s.sync_tray();
@@ -197,6 +203,27 @@ impl State {
         self.shortcut = Some(now);
     }
 
+    fn get_update(&mut self) {
+        if !std::mem::replace(&mut self.updates.loading, true) {
+            self.toasts.push(Toast { text: LOADING.into(), error: false, born: Instant::now(), until: None, offer: None });
+            self.act([Action::GetUpdate]);
+        }
+    }
+
+    fn got_update(&mut self, result: Result<String, ActionError>) {
+        self.updates.loading = false;
+        self.toasts.retain(|t| t.text != LOADING);
+        match result {
+            // The page is open instead.
+            Ok(file) if file.is_empty() => {}
+            Ok(file) => {
+                self.updates.ready = Some(file.clone().into());
+                self.offer("The new version is ready.".into(), "Install and restart", Action::InstallUpdate(file.into()));
+            }
+            Err(e) => self.toast(format!("{}: {e}", Action::GetUpdate.describe()), true),
+        }
+    }
+
     fn act(&self, actions: impl IntoIterator<Item = Action>) {
         for a in actions {
             self.engine.act(a, false);
@@ -237,8 +264,14 @@ impl State {
                     let does = if on { "now opens Task Winlu. You can change this in the settings." } else { "no longer opens Task Winlu." };
                     self.toast_for(format!("{SHORTCUT} {does}"), false, 7);
                 }
+                Event::Done { action: Action::GetUpdate, result } => self.got_update(result),
+                Event::Done { action: Action::InstallUpdate(_), result: Ok(program) } => {
+                    self.restart = Some(program.into());
+                    self.call.send(Call::Quit).ok();
+                    self.engine.shared.repaint();
+                }
                 Event::Done { action, result: Ok(note) } => {
-                    if !matches!(action, Action::OpenLocation(_) | Action::GetUpdate) {
+                    if !matches!(action, Action::OpenLocation(_)) {
                         let note = if note.is_empty() { String::new() } else { format!(" ({note})") };
                         self.toast(format!("{}: done{note}", action.describe()), false);
                     }
@@ -509,7 +542,10 @@ impl<'a> App<'a> {
                 });
             }
         });
-        st.act(wanted);
+        match wanted {
+            Some(Action::GetUpdate) => st.get_update(),
+            other => st.act(other),
+        }
     }
 
     fn close_requests(&mut self, ctx: &egui::Context) {

@@ -35,14 +35,16 @@ fn open(dir: &Path, name: &str) -> Option<Bell> {
 }
 
 impl Bell {
-    /// Runs `answer` each time Task Winlu is started again.
-    pub fn listen(self, answer: impl Fn() + Send + 'static) {
+    /// Runs `answer` each time Task Winlu is started again, until it returns `false`. From then on,
+    /// the next start is the first one.
+    pub fn listen(self, answer: impl Fn() -> bool + Send + 'static) {
         let Some((lock, bell)) = self.0 else { return };
         std::thread::spawn(move || {
             let _held = lock;
             for call in bell.incoming() {
                 match call {
-                    Ok(_) => answer(),
+                    Ok(_) if !answer() => break,
+                    Ok(_) => {}
                     Err(_) => std::thread::sleep(Duration::from_secs(1)),
                 }
             }
@@ -67,7 +69,7 @@ mod tests {
     fn a_second_start_calls_the_first_one() {
         let dir = folder("bell");
         let (tx, calls) = channel();
-        open(&dir, "a").unwrap().listen(move || tx.send(()).unwrap());
+        open(&dir, "a").unwrap().listen(move || tx.send(()).is_ok());
         for _ in 0..3 {
             assert!(open(&dir, "a").is_none(), "a second one opened");
             calls.recv_timeout(Duration::from_secs(5)).expect("the first one was not called");
@@ -85,7 +87,7 @@ mod tests {
         drop(crashed);
         assert!(dir.join("a.sock").exists(), "nothing was left behind, so this tests nothing");
         let (tx, calls) = channel();
-        open(&dir, "a").unwrap().listen(move || tx.send(()).unwrap());
+        open(&dir, "a").unwrap().listen(move || tx.send(()).is_ok());
         assert!(open(&dir, "a").is_none());
         calls.recv_timeout(Duration::from_secs(5)).unwrap();
         std::fs::remove_dir_all(dir).unwrap();
@@ -114,7 +116,7 @@ mod tests {
         let opened = std::thread::scope(|s| {
             let start = || {
                 gate.wait();
-                open(&dir, "a").map(|bell| bell.listen(|| ()))
+                open(&dir, "a").map(|bell| bell.listen(|| true))
             };
             let all: Vec<_> = (0..16).map(|_| s.spawn(start)).collect();
             all.into_iter().filter_map(|t| t.join().unwrap()).count()

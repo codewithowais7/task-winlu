@@ -53,7 +53,8 @@ impl Control for LinuxControl {
                 })?;
             }
             Action::OpenLocation(path) => open_location(path)?,
-            Action::GetUpdate => super::open_page(update::PAGE)?,
+            Action::GetUpdate => return update::get(),
+            Action::InstallUpdate(file) => return super::install_update(file),
             Action::SetShortcut(on) => super::set_shortcut(*on)?,
             Action::Startup(item, on) => set_startup(item, *on)?,
             Action::Service { id, user, op } => systemctl(*user, *op, id)?,

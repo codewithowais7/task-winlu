@@ -1,12 +1,17 @@
-//! Tells when a newer version is out. GitHub is asked for the name of the latest release. Nothing
-//! about the user or the computer goes out, and nothing is downloaded or installed.
+//! Tells when a newer version is out, and gets it when the user wants it. GitHub is asked for the
+//! latest release. Nothing about the user or the computer goes out.
 
 use crate::platform;
+use crate::telemetry::model::ActionError;
+use serde_json::Value;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 /// Where people get the newest version.
 pub const PAGE: &str = concat!(env!("CARGO_PKG_REPOSITORY"), "/releases/latest");
 const ASK: &str = "https://api.github.com/repos/codewithowais7/task-winlu/releases/latest";
+/// More than the answer of GitHub, and than a release, will ever have.
+const MOST: (usize, usize) = (1_000_000, 100_000_000);
 
 const DAY: Duration = Duration::from_secs(24 * 3600);
 const RETRY: Duration = Duration::from_secs(3600);
@@ -16,11 +21,49 @@ pub type Answer = Result<Option<String>, String>;
 
 /// Takes as long as the network does.
 pub fn look() -> Answer {
-    newer(&platform::fetch(ASK)?, env!("CARGO_PKG_VERSION"))
+    newer(&ask()?, env!("CARGO_PKG_VERSION"))
 }
 
-fn newer(answer: &str, own: &str) -> Answer {
-    let answer: serde_json::Value = serde_json::from_str(answer).map_err(|e| e.to_string())?;
+fn ask() -> Result<Value, String> {
+    serde_json::from_slice(&platform::fetch(ASK, MOST.0)?).map_err(|e| e.to_string())
+}
+
+/// Downloads the newest version and returns the path of the file. Where this copy cannot replace
+/// itself, it opens the page instead and returns nothing.
+pub fn get() -> Result<String, ActionError> {
+    let file = platform::update_file().filter(|f| can_write(f));
+    let Some(file) = file else { return platform::open_page(PAGE).map(|()| String::new()) };
+    if let Err(e) = download(&file) {
+        std::fs::remove_file(&file).ok();
+        return Err(ActionError::Other(e));
+    }
+    Ok(file.to_string_lossy().into_owned())
+}
+
+fn can_write(file: &Path) -> bool {
+    file.parent().is_some_and(|dir| std::fs::create_dir_all(dir).is_ok()) && std::fs::File::create(file).is_ok()
+}
+
+fn download(file: &Path) -> Result<(), String> {
+    let answer = ask()?;
+    let version = newer(&answer, env!("CARGO_PKG_VERSION"))?.ok_or("there is no newer version")?;
+    let (url, sum) = asset(&answer, &format!("taskwinlu_{version}_{}", platform::UPDATE_KIND))?;
+    let program = platform::fetch(url, MOST.1)?;
+    if platform::sha256(&program)? != sum {
+        return Err("the download is damaged. Please try again".into());
+    }
+    std::fs::write(file, program).map_err(|e| e.to_string())
+}
+
+/// Where a file of the release is, and its checksum.
+fn asset<'a>(answer: &'a Value, name: &str) -> Result<(&'a str, &'a str), String> {
+    let all = answer["assets"].as_array().map_or(&[][..], Vec::as_slice);
+    let file = all.iter().find(|a| a["name"] == name).ok_or_else(|| format!("the release has no {name}"))?;
+    let sum = file["digest"].as_str().and_then(|d| d.strip_prefix("sha256:"));
+    file["browser_download_url"].as_str().zip(sum).ok_or_else(|| format!("GitHub gives no checksum for {name}"))
+}
+
+fn newer(answer: &Value, own: &str) -> Answer {
     let tag = answer["tag_name"].as_str().ok_or("there is no release")?;
     let name = tag.strip_prefix('v').unwrap_or(tag);
     Ok((version(name) > version(own)).then(|| name.to_owned()))
@@ -38,6 +81,9 @@ pub struct Updates {
     next: Option<Instant>,
     pub newest: Option<String>,
     pub failed: bool,
+    pub loading: bool,
+    /// The downloaded file of a newer version.
+    pub ready: Option<PathBuf>,
 }
 
 impl Updates {
@@ -72,7 +118,7 @@ mod tests {
     use super::*;
 
     fn found(tag: &str, own: &str) -> Option<String> {
-        newer(&format!(r#"{{"name":"x","tag_name":"{tag}","draft":false}}"#), own).unwrap()
+        newer(&serde_json::json!({"name": "x", "tag_name": tag, "draft": false}), own).unwrap()
     }
 
     #[test]
@@ -90,9 +136,31 @@ mod tests {
 
     #[test]
     fn an_answer_without_a_release_is_a_failure() {
-        for odd in ["", "<html>", "{}", r#"{"message":"Not Found"}"#, r#"{"tag_name":3}"#] {
-            assert!(newer(odd, "0.1.0").is_err(), "{odd}");
+        for odd in ["null", "{}", r#"{"message":"Not Found"}"#, r#"{"tag_name":3}"#] {
+            assert!(newer(&serde_json::from_str(odd).unwrap(), "0.1.0").is_err(), "{odd}");
         }
+    }
+
+    #[test]
+    fn a_file_without_a_checksum_is_refused() {
+        let answer = serde_json::json!({"assets": [
+            {"name": "a.exe", "digest": "sha256:12ab", "browser_download_url": "https://x/a.exe"},
+            {"name": "b.exe", "digest": null, "browser_download_url": "https://x/b.exe"},
+            {"name": "c.exe", "digest": "md5:12ab", "browser_download_url": "https://x/c.exe"},
+        ]});
+        assert_eq!(asset(&answer, "a.exe"), Ok(("https://x/a.exe", "12ab")));
+        for name in ["b.exe", "c.exe", "d.exe"] {
+            assert!(asset(&answer, name).is_err(), "{name}");
+        }
+        assert!(asset(&Value::Null, "a.exe").is_err());
+    }
+
+    #[test]
+    fn a_checksum_is_the_one_everybody_else_gets() {
+        let sum = platform::sha256(b"abc").unwrap();
+        assert_eq!(sum, "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+        // More than fits into a pipe at once.
+        assert_ne!(platform::sha256(&vec![7; 3_000_000]).unwrap(), sum);
     }
 
     #[test]

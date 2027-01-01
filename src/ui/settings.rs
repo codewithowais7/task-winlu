@@ -141,10 +141,16 @@ pub fn show(ui: &mut Ui, p: &Palette, st: &mut State) {
                 });
 
                 group(ui, p, "About", |ui| {
-                    if let Some(newest) = &st.updates.newest {
+                    if let Some(newest) = st.updates.newest.clone() {
                         row(ui, p, &format!("Task Winlu {newest} is available"), "", |ui| {
-                            if widgets::main_button(ui, p, "Download").clicked() {
-                                st.act([Action::GetUpdate]);
+                            if let Some(file) = &st.updates.ready {
+                                if widgets::main_button(ui, p, "Install and restart").clicked() {
+                                    st.act([Action::InstallUpdate(file.clone())]);
+                                }
+                            } else if st.updates.loading {
+                                ui.spinner();
+                            } else if widgets::main_button(ui, p, "Download").clicked() {
+                                st.get_update();
                             }
                         });
                     }
@@ -154,7 +160,7 @@ pub fn show(ui: &mut Ui, p: &Palette, st: &mut State) {
                     let note = if st.cfg.updates && st.updates.failed {
                         "GitHub could not be asked. The next try is in an hour."
                     } else {
-                        "Asks GitHub at the start and then once a day. It downloads nothing by itself."
+                        "Asks GitHub at the start and then once a day. It downloads and installs nothing until you say so."
                     };
                     row(ui, p, "Tell me about new versions", note, |ui| {
                         switch(ui, &mut st.cfg.updates, "Tell me about new versions");

@@ -2,6 +2,11 @@
 
 What changes for the people who use Task Winlu. Versions follow [Semantic Versioning](https://semver.org).
 
+## Next
+
+- **Updates on a slow connection.** On Windows, the download gave up after a few seconds with "OS Error 12002". It now waits longer, tries three times, and says in plain words what is wrong.
+- **The CPU temperature on Windows**, on laptops with Intel's thermal driver, when Task Winlu is opened as administrator.
+
 ## 0.5.0
 
 - **More in Details:** the CPU affinity of each process, what it reads and writes per second and how often, and on Windows its handles, its commit size and the name of its priority.

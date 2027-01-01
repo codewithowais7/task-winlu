@@ -10,6 +10,7 @@ mod icon;
 mod pdh;
 mod pointer;
 mod registry;
+mod sensor;
 mod shortcut;
 mod sockets;
 mod update;

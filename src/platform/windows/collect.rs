@@ -2,6 +2,7 @@
 
 use super::pdh::{Counter, Query, values};
 use super::registry::Key;
+use super::sensor::Sensor;
 use super::sockets::Sockets;
 use super::{Handle, from_ptr, is_admin, narrow, wide};
 use crate::platform::{Collector, smbios};
@@ -108,6 +109,8 @@ pub struct Windows {
     /// Executable path to the product name in its version resource.
     titles: HashMap<Str, Option<Str>>,
     sockets: Sockets,
+    sensor: Option<Sensor>,
+    temp: Option<f32>,
     cores: Vec<(i64, i64)>,
     net_prev: HashMap<String, (u64, u64)>,
     disk_info: HashMap<String, DiskInfo>,
@@ -135,6 +138,8 @@ impl Windows {
             known: HashMap::new(),
             titles: HashMap::new(),
             sockets: Sockets::default(),
+            sensor: Sensor::processor(),
+            temp: None,
             cores: Vec::new(),
             net_prev: HashMap::new(),
             disk_info: HashMap::new(),
@@ -196,8 +201,13 @@ impl Windows {
             .zip(c.base_mhz)
             .filter(|(p, _)| *p > 0.0)
             .map(|(p, base)| base * p as f32 / 100.0);
-        // `c.temp` stays empty. Windows only reports ACPI thermal zones, which are not the
-        // processor and on many computers never change.
+        // The ACPI thermal zones of Windows are no way out where this is empty: they are not the
+        // processor, and on many computers they never change. The driver asks the firmware for more
+        // than this, so every second time is enough.
+        if self.round % 2 == 1 {
+            self.temp = self.sensor.as_ref().and_then(Sensor::celsius);
+        }
+        c.temp = self.temp;
         // SAFETY: no preconditions.
         c.uptime = unsafe { GetTickCount64() } as f64 / 1000.0;
         c
@@ -869,8 +879,7 @@ mod tests {
         assert!(me.handles > Some(0) && me.commit > Some(0) && me.cores.is_some());
         assert!(s.mem.total > s.mem.used && s.cpu.logical > 0);
         assert!(s.mem.cached > 0 && s.mem.cached + s.mem.free == s.mem.available);
-        // Windows has no interface for the processor's temperature.
-        assert_eq!(s.cpu.temp, None);
+        assert!(s.cpu.temp.is_none_or(|t| (1.0..125.0).contains(&t)), "{:?}", s.cpu.temp);
     }
 
     #[test]

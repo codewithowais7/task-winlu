@@ -76,7 +76,7 @@ Settings are in `~/.config/taskwinlu` or `%APPDATA%\Task Winlu\config`. History 
 
 - **Windows** was tested on one Windows 11 laptop with an Intel processor and an NVIDIA GPU, as a standard user and with administrator rights. A script has also used it on Windows Server 2025, with screens from 1366×768 to 1920×1080 and a display scaling of up to 175%. Not tested: Windows 10, other GPUs, several signed-in users, and whether the laptop's GPU really stays asleep.
 - **Ubuntu** was tested on the same laptop with Ubuntu 26.04 and GNOME 50 on Wayland. On 22.04 and 24.04, CI installs the package and opens the window, but nobody has tried the pages by hand there. Other desktops, such as KDE, and AMD GPUs are not tested.
-- **CPU temperature on Windows** is shown as "–". Windows has no reliable source for it without a driver.
+- **CPU temperature on Windows** needs a laptop with Intel's thermal driver, and Task Winlu opened as administrator, because Windows tells nobody else. Otherwise it is "–".
 - **The temperature of single cores** needs Linux and an Intel processor. Most AMD processors have one sensor for all cores together.
 - **System processes on Windows** show "–" for user and path unless Task Winlu runs as administrator.
 - **Per-process network** counts TCP only. Windows shows it to administrators only; Linux shows other users' processes to root only.

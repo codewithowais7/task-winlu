@@ -109,7 +109,7 @@ pub struct Windows {
     /// Executable path to the product name in its version resource.
     titles: HashMap<Str, Option<Str>>,
     sockets: Sockets,
-    temp: Result<Option<f32>, ()>,
+    temp: sensor::Watch,
     cores: Vec<(i64, i64)>,
     net_prev: HashMap<String, (u64, u64)>,
     disk_info: HashMap<String, DiskInfo>,
@@ -137,7 +137,7 @@ impl Windows {
             known: HashMap::new(),
             titles: HashMap::new(),
             sockets: Sockets::default(),
-            temp: Ok(None),
+            temp: sensor::Watch::start(),
             cores: Vec::new(),
             net_prev: HashMap::new(),
             disk_info: HashMap::new(),
@@ -200,13 +200,10 @@ impl Windows {
             .filter(|(p, _)| *p > 0.0)
             .map(|(p, base)| base * p as f32 / 100.0);
         // The ACPI thermal zones of Windows are no way out where this is empty: they are not the
-        // processor, and on many computers they never change. The driver asks the firmware for more
-        // than this, so every second time is enough.
-        if self.round % 2 == 1 {
-            self.temp = sensor::celsius();
-        }
-        c.temp = self.temp.unwrap_or_default();
-        c.temp_locked = self.temp.is_err();
+        // processor, and on many computers they never change.
+        let temp = self.temp.latest();
+        c.temp = temp.unwrap_or_default();
+        c.temp_locked = temp.is_err();
         // SAFETY: no preconditions.
         c.uptime = unsafe { GetTickCount64() } as f64 / 1000.0;
         c

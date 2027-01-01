@@ -2,6 +2,11 @@
 
 What changes for the people who use Task Winlu. Versions follow [Semantic Versioning](https://semver.org).
 
+## 0.6.1
+
+- **The GPU page shows much more.** On Windows: graphs for 3D, copy, video encode, video decode and shared memory, the driver with its date, where the card is plugged in, its DirectX level and the memory it keeps for itself. On Ubuntu, NVIDIA cards show video encode and decode.
+- **No gaps in the graphs on Windows** when the driver takes long to tell the temperature of the processor.
+
 ## 0.6.0
 
 - **Updates on a slow connection.** On Windows, the download gave up after a few seconds with "OS Error 12002". It now waits longer, tries three times, and says in plain words what is wrong.

@@ -40,11 +40,23 @@ impl Nvidia {
             busy |= util.is_none_or(|u| u > 0.0)
                 || d.running_graphics_processes_count().unwrap_or(1) > 0
                 || d.running_compute_processes_count().unwrap_or(1) > 0;
+            let place = d.pci_info().map(|p| short_pci(&p.bus_id)).ok();
+            let engine = |name, v: Result<u32, NvmlError>| v.ok().map(|v| (name, v as f32));
             frame.gpus.push(Gpu {
-                id: d.pci_info().map(|p| short_pci(&p.bus_id)).unwrap_or_else(|_| format!("nvidia{i}")),
+                facts: place.iter().map(|p| ("Location", format!("PCI {p}"))).collect(),
+                id: place.unwrap_or_else(|| format!("nvidia{i}")),
                 name: d.name().unwrap_or_else(|_| "NVIDIA GPU".into()),
                 driver: driver.clone(),
                 util,
+                engines: [
+                    engine("Video encode", d.encoder_utilization().map(|u| u.utilization)),
+                    engine("Video decode", d.decoder_utilization().map(|u| u.utilization)),
+                ]
+                .into_iter()
+                .flatten()
+                .collect(),
+                shared_used: None,
+                shared_total: None,
                 vram_used: mem.as_ref().map(|m| m.used),
                 vram_total: mem.as_ref().map(|m| m.total),
                 temp: d.temperature(TemperatureSensor::Gpu).ok().map(|t| t as f32),

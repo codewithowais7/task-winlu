@@ -344,6 +344,12 @@ fn record(h: &mut History, s: &Snapshot) {
         if let (Some(u), Some(total)) = (g.vram_used, g.vram_total) {
             put("vram", Percent, Some(percent(u, total)));
         }
+        if let (Some(u), Some(total)) = (g.shared_used, g.shared_total) {
+            put("shared", Percent, Some(percent(u, total)));
+        }
+        for (name, v) in &g.engines {
+            put(name, Percent, Some(*v));
+        }
     }
     h.culprits.record(t, &s.procs);
 }

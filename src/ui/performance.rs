@@ -253,8 +253,12 @@ fn gpu(g: &Gpu) -> Panel {
     if g.util.is_some() || g.asleep {
         charts.push(one("Utilization", key("util")));
     }
+    charts.extend(g.engines.iter().map(|(name, _)| one(name, key(name))));
     if g.vram_total.is_some() {
         charts.push(one("Video memory", key("vram")));
+    }
+    if g.shared_total.is_some() {
+        charts.push(one("Shared memory", key("shared")));
     }
     if g.temp.is_some() {
         charts.push(Chart { scale: Scale::Celsius, ..one("Temperature", key("temp")) });
@@ -262,6 +266,25 @@ fn gpu(g: &Gpu) -> Panel {
     if g.power_w.is_some() {
         charts.push(Chart { scale: Scale::Watts, ..one("Power", key("power")) });
     }
+    let mut figures = vec![
+        figure("Utilization", f::opt(g.util, whole)),
+        figure("Temperature", f::opt(g.temp, celsius)),
+        share("Video memory", f::opt(g.vram_used, f::bytes), g.vram_total.map(f::bytes)),
+    ];
+    if let Some(total) = g.shared_total {
+        let both = |a: Option<u64>, b: u64| a.unwrap_or(0) + b;
+        let used = g.shared_used.unwrap_or(0);
+        figures.push(share("Shared memory", f::bytes(used), Some(f::bytes(total))));
+        figures.push(share("Both together", f::bytes(both(g.vram_used, used)), Some(f::bytes(both(g.vram_total, total)))));
+    }
+    figures.push(share("Power", f::opt(g.power_w, watts), g.power_limit_w.map(watts)));
+    let mut facts = vec![
+        ("Fan", f::opt(g.fan, whole)),
+        ("Core clock", f::opt(g.core_mhz, |v| format!("{v} MHz"))),
+        ("Memory clock", f::opt(g.mem_mhz, |v| format!("{v} MHz"))),
+        ("Driver", f::opt(g.driver.clone(), |v| v)),
+    ];
+    facts.extend(g.facts.iter().cloned());
     Panel {
         id: format!("gpu/{}", g.id),
         title: "GPU".into(),
@@ -274,18 +297,8 @@ fn gpu(g: &Gpu) -> Panel {
         spark: key("util"),
         spark_max: Some(100.0),
         charts,
-        figures: vec![
-            figure("Utilization", f::opt(g.util, whole)),
-            figure("Temperature", f::opt(g.temp, celsius)),
-            share("Video memory", f::opt(g.vram_used, f::bytes), g.vram_total.map(f::bytes)),
-            share("Power", f::opt(g.power_w, watts), g.power_limit_w.map(watts)),
-        ],
-        facts: vec![
-            ("Fan", f::opt(g.fan, whole)),
-            ("Core clock", f::opt(g.core_mhz, |v| format!("{v} MHz"))),
-            ("Memory clock", f::opt(g.mem_mhz, |v| format!("{v} MHz"))),
-            ("Driver", f::opt(g.driver.clone(), |v| v)),
-        ],
+        figures,
+        facts,
     }
 }
 
@@ -357,7 +370,7 @@ pub fn show(ui: &mut Ui, p: &Palette, st: &mut State) {
                 ui.spacing_mut().item_spacing = vec2(INSET, INSET);
                 ui.add_space(2.0);
                 let rest = panel.charts.get(1..).unwrap_or_default();
-                let per_row = if ui.available_width() > 640.0 { 2 } else { 1 };
+                let per_row = if ui.available_width() > 380.0 { 2 } else { 1 };
                 // The first chart takes what the rest of the page leaves, so that all of it is in view.
                 let mut below = widgets::figures_height(ui, &panel.figures) + widgets::table_height(ui, &panel.facts);
                 below += rest.len().div_ceil(per_row) as f32 * (SMALL + AROUND + INSET);

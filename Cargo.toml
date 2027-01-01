@@ -1,6 +1,6 @@
 [package]
 name = "taskwinlu"
-version = "0.6.0"
+version = "0.6.1"
 edition = "2024"
 rust-version = "1.95"
 description = "Lightweight native task manager for Windows and Linux with 24 hours of history"

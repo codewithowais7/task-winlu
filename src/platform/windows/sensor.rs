@@ -3,6 +3,8 @@
 
 use crate::telemetry::model::ActionError;
 use std::ffi::c_void;
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Duration;
 use windows_sys::Win32::Foundation::{ERROR_ACCESS_DENIED, ERROR_FILE_NOT_FOUND, ERROR_INSUFFICIENT_BUFFER, ERROR_SUCCESS};
 use windows_sys::Win32::System::Diagnostics::Etw::{EventAccessControl, EventAccessRemove, EventSecurityAddDACL};
 use windows_sys::core::GUID;
@@ -22,7 +24,33 @@ const PROCESSOR: GUID = GUID::from_u128(0xab27db29_db25_42e6_a3e7_28bd46bdb999);
 const INTERACTIVE: [u8; 12] = [1, 1, 0, 0, 0, 0, 0, 5, 4, 0, 0, 0];
 
 /// The temperature, or `Err` when this program may not read it.
-pub fn celsius() -> Result<Option<f32>, ()> {
+type Answer = Result<Option<f32>, ()>;
+
+/// Asks again and again in a thread of its own. The driver asks the firmware, which can take
+/// seconds, and nothing else may wait for that.
+pub struct Watch(Arc<Mutex<Answer>>);
+
+impl Watch {
+    pub fn start() -> Self {
+        let latest = Arc::new(Mutex::new(Ok(None)));
+        let goes_on = Arc::downgrade(&latest);
+        std::thread::spawn(move || {
+            while let Some(latest) = goes_on.upgrade() {
+                let answer = celsius();
+                *latest.lock().unwrap_or_else(PoisonError::into_inner) = answer;
+                drop(latest);
+                std::thread::sleep(Duration::from_secs(2));
+            }
+        });
+        Self(latest)
+    }
+
+    pub fn latest(&self) -> Answer {
+        *self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+fn celsius() -> Answer {
     match read(&PROCESSOR) {
         Ok(data) => Ok(processor_celsius(&data)),
         Err(ERROR_ACCESS_DENIED) => Err(()),

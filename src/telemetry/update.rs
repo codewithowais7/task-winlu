@@ -28,6 +28,11 @@ fn ask() -> Result<Value, String> {
     serde_json::from_slice(&platform::fetch(ASK, MOST.0)?).map_err(|e| e.to_string())
 }
 
+/// A slow or busy connection gets three chances.
+fn patiently<T>(get: impl Fn() -> Result<T, String>) -> Result<T, String> {
+    get().or_else(|_| get()).or_else(|_| get()).map_err(|e| format!("{e}. Please check your internet connection and try again"))
+}
+
 /// Downloads the newest version and returns the path of the file. Where this copy cannot replace
 /// itself, it opens the page instead and returns nothing.
 pub fn get() -> Result<String, ActionError> {
@@ -45,10 +50,10 @@ fn can_write(file: &Path) -> bool {
 }
 
 fn download(file: &Path) -> Result<(), String> {
-    let answer = ask()?;
+    let answer = patiently(ask)?;
     let version = newer(&answer, env!("CARGO_PKG_VERSION"))?.ok_or("there is no newer version")?;
     let (url, sum) = asset(&answer, &format!("taskwinlu_{version}_{}", platform::UPDATE_KIND))?;
-    let program = platform::fetch(url, MOST.1)?;
+    let program = patiently(|| platform::fetch(url, MOST.1))?;
     if platform::sha256(&program)? != sum {
         return Err("the download is damaged. Please try again".into());
     }
@@ -139,6 +144,21 @@ mod tests {
         for odd in ["null", "{}", r#"{"message":"Not Found"}"#, r#"{"tag_name":3}"#] {
             assert!(newer(&serde_json::from_str(odd).unwrap(), "0.1.0").is_err(), "{odd}");
         }
+    }
+
+    #[test]
+    fn a_download_gets_three_chances() {
+        let tries = std::cell::Cell::new(0);
+        let works_at = |n: u32| {
+            tries.set(0);
+            patiently(|| {
+                tries.set(tries.get() + 1);
+                if tries.get() == n { Ok(n) } else { Err("too slow".into()) }
+            })
+        };
+        assert_eq!((works_at(1), tries.get()), (Ok(1), 1));
+        assert_eq!((works_at(3), tries.get()), (Ok(3), 3));
+        assert!(works_at(4).unwrap_err().starts_with("too slow. ") && tries.get() == 3);
     }
 
     #[test]

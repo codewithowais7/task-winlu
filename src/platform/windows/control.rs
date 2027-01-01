@@ -87,6 +87,7 @@ impl Control for WindowsControl {
             Action::SwitchTo(pids) => switch_to(pids)?,
             Action::GetUpdate => return update::get(),
             Action::InstallUpdate(file) => return super::install_update(file),
+            Action::ShareTemperature(on) => super::sensor::allow(*on)?,
             Action::SetShortcut(on) => super::set_shortcut(*on)?,
             Action::Startup(item, on) => set_startup(item, *on)?,
             Action::Service { id, op, .. } => service(id, *op)?,

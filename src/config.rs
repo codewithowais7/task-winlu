@@ -35,6 +35,8 @@ pub struct Config {
     pub updates: bool,
     /// The shortcut was set up or offered once. From then on only the user changes it.
     pub shortcut_known: bool,
+    /// The temperature was offered once, on a computer where it needs a permission.
+    pub temperature_known: bool,
     pub view: View,
     pub window: Window,
     pub per_core: bool,
@@ -59,6 +61,7 @@ impl Default for Config {
             confirm: true,
             updates: true,
             shortcut_known: false,
+            temperature_known: false,
             view: View::Grouped,
             window: Window::S60,
             per_core: false,

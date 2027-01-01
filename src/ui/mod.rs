@@ -564,6 +564,8 @@ impl<'a> App<'a> {
         });
         match wanted {
             Some(Action::GetUpdate) => st.get_update(),
+            #[cfg(target_os = "windows")]
+            Some(a @ Action::ShareTemperature(_)) => st.engine.act(a, true),
             other => st.act(other),
         }
     }
@@ -656,6 +658,11 @@ impl eframe::App for App<'_> {
                 }
             });
         });
+        #[cfg(target_os = "windows")]
+        if st.page == Page::Performance && st.snap.cpu.temp_locked && !std::mem::replace(&mut st.cfg.temperature_known, true) {
+            let text = "Show the CPU temperature? Windows asks for an administrator, only this once.";
+            st.offer(text.into(), "Show", Action::ShareTemperature(true));
+        }
         self.dialogs(ui);
         self.toasts(&ctx);
         let st = &mut *self.st;

@@ -26,7 +26,14 @@ fn done(r: i32) -> Result<(), String> {
 
 fn error() -> String {
     // SAFETY: no preconditions.
-    message(unsafe { GetLastError() })
+    let code = unsafe { GetLastError() };
+    // Windows has no text for these in the place where `message` looks.
+    match code {
+        ERROR_WINHTTP_TIMEOUT => "the server did not answer in time".into(),
+        ERROR_WINHTTP_NAME_NOT_RESOLVED | ERROR_WINHTTP_CANNOT_CONNECT => "there is no connection to the server".into(),
+        ERROR_WINHTTP_CONNECTION_ERROR => "the connection broke off".into(),
+        _ => message(code),
+    }
 }
 
 /// What is at `url`, if it has no more than `most` bytes.
@@ -46,7 +53,7 @@ pub fn fetch(url: &str, most: usize) -> Result<Vec<u8>, String> {
     // Every handle is checked by `own`, and the request is closed before what it belongs to.
     unsafe {
         let session = own(WinHttpOpen(agent.as_ptr(), WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, null(), null(), 0))?;
-        done(WinHttpSetTimeouts(session.0, 5000, 5000, 5000, 10_000))?;
+        done(WinHttpSetTimeouts(session.0, 15_000, 15_000, 15_000, 30_000))?;
         let server = own(WinHttpConnect(session.0, host.as_ptr(), port, 0))?;
         let request =
             own(WinHttpOpenRequest(server.0, get.as_ptr(), path.as_ptr(), null(), null(), null(), flags))?;

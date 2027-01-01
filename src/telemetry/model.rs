@@ -137,6 +137,9 @@ pub struct Cpu {
     pub l2: Option<u64>,
     pub l3: Option<u64>,
     pub temp: Option<f32>,
+    /// There is a temperature, but only administrators may read it.
+    #[cfg(target_os = "windows")]
+    pub temp_locked: bool,
     /// Of the physical core behind each entry of `cores`. Empty where they have no sensors of their own.
     pub temps: Vec<Option<f32>>,
     pub load: Option<[f32; 3]>,
@@ -364,6 +367,9 @@ pub enum Action {
     GetUpdate,
     /// Puts the downloaded file in the place of this program.
     InstallUpdate(PathBuf),
+    /// Whether everybody at the computer may read the temperature of the processor.
+    #[cfg(target_os = "windows")]
+    ShareTemperature(bool),
     /// Whether the keys in `platform::SHORTCUT` open Task Winlu.
     SetShortcut(bool),
     Startup(StartupItem, bool),
@@ -386,6 +392,10 @@ impl Action {
             Self::SwitchTo(_) => "Switch to the program".into(),
             Self::GetUpdate => "Download the new version".into(),
             Self::InstallUpdate(_) => "Install the new version".into(),
+            #[cfg(target_os = "windows")]
+            Self::ShareTemperature(true) => "Show the CPU temperature".into(),
+            #[cfg(target_os = "windows")]
+            Self::ShareTemperature(false) => "Hide the CPU temperature".into(),
             Self::SetShortcut(_) => "Change the shortcut".into(),
             Self::Startup(i, true) => format!("Enable {}", i.name),
             Self::Startup(i, false) => format!("Disable {}", i.name),

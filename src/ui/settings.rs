@@ -102,6 +102,16 @@ pub fn show(ui: &mut Ui, p: &Palette, st: &mut State) {
                             }
                         });
                     });
+                    #[cfg(target_os = "windows")]
+                    if st.snap.cpu.temp_locked || st.snap.cpu.temp.is_some() && !crate::platform::is_admin() {
+                        let note = "For everybody who uses this computer. Windows asks for an administrator when you change it";
+                        row(ui, p, "Show the CPU temperature", note, |ui| {
+                            let mut on = !st.snap.cpu.temp_locked;
+                            if switch(ui, &mut on, "Show the CPU temperature") {
+                                st.engine.act(Action::ShareTemperature(on), true);
+                            }
+                        });
+                    }
                     let blocked = native_wayland();
                     let note = if blocked {
                         "Wayland does not let programs do this. Use the title bar menu, or start Task Winlu with WAYLAND_DISPLAY= to use X11."

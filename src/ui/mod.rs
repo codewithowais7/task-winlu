@@ -267,6 +267,8 @@ impl State {
                 Event::Done { action: Action::GetUpdate, result } => self.got_update(result),
                 Event::Done { action: Action::InstallUpdate(_), result: Ok(program) } => {
                     self.restart = Some(program.into());
+                    #[cfg(target_os = "windows")]
+                    platform::stay_in_front();
                     self.call.send(Call::Quit).ok();
                     self.engine.shared.repaint();
                 }

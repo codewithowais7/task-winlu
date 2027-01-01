@@ -6,6 +6,9 @@ use super::*;
 use std::path::Path;
 use std::time::Duration;
 use windows_sys::Win32::Security::Cryptography::{BCRYPT_SHA256_ALG_HANDLE, BCryptHash};
+use windows_sys::Win32::UI::WindowsAndMessaging::{
+    CreateWindowExW, GetForegroundWindow, GetWindowThreadProcessId, SetForegroundWindow, WS_EX_TOOLWINDOW, WS_POPUP, WS_VISIBLE,
+};
 
 /// The end of the name of the file in a release.
 pub const UPDATE_KIND: &str = "windows.exe";
@@ -72,9 +75,31 @@ fn forget(old: PathBuf) {
 }
 
 pub fn start(program: &Path) -> std::io::Result<()> {
-    // SAFETY: no preconditions. Only the program in front may let the next one come there.
+    // SAFETY: no preconditions.
     unsafe { AllowSetForegroundWindow(ASFW_ANY) };
-    quiet(program).spawn().map(drop)
+    let mut next = quiet(program).spawn()?;
+    for _ in 0..100 {
+        let mut pid = 0;
+        // SAFETY: the number is a live local. Without a window in front it stays 0.
+        unsafe { GetWindowThreadProcessId(GetForegroundWindow(), &raw mut pid) };
+        if pid == next.id() || next.try_wait()?.is_some() {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    Ok(())
+}
+
+/// Windows lets a program open its window in front only if the one that starts it is there. So a
+/// window that nobody sees keeps this program in front while its own one closes.
+pub fn stay_in_front() {
+    let (class, look) = (wide("STATIC"), WS_POPUP | WS_VISIBLE);
+    let none = std::ptr::null_mut();
+    // SAFETY: the class belongs to Windows, and its name outlives the call. The window ends with this program.
+    unsafe {
+        let window = CreateWindowExW(WS_EX_TOOLWINDOW, class.as_ptr(), std::ptr::null(), look, 0, 0, 0, 0, none, none, none, std::ptr::null());
+        SetForegroundWindow(window);
+    }
 }
 
 pub fn sha256(data: &[u8]) -> Result<String, String> {

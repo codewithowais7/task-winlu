@@ -25,7 +25,7 @@ pub use os::{
     UPDATE_KIND, update_file, wishes,
 };
 #[cfg(target_os = "windows")]
-pub use os::{WAIT, forget_old, wait_for_shortcut};
+pub use os::{WAIT, forget_old, stay_in_front, wait_for_shortcut};
 pub use picture::Picture;
 
 /// Gives the title bar the look of the app: its colours on Windows, dark or light elsewhere.

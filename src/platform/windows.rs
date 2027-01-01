@@ -1,5 +1,6 @@
 //! Windows backend: NT system information, PDH, SCM, registry and IP Helper.
 
+mod afterburner;
 mod collect;
 mod control;
 mod end;

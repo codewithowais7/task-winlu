@@ -5,6 +5,7 @@ What changes for the people who use Task Winlu. Versions follow [Semantic Versio
 ## 0.6.1
 
 - **The GPU page shows much more.** On Windows: graphs for 3D, copy, video encode, video decode and shared memory, the driver with its date, where the card is plugged in, its DirectX level and the memory it keeps for itself. On Ubuntu, NVIDIA cards show video encode and decode.
+- **The temperature of each core on Windows**, under **Performance → CPU → Per core**, while MSI Afterburner is open and watches them.
 - **No gaps in the graphs on Windows** when the driver takes long to tell the temperature of the processor.
 
 ## 0.6.0

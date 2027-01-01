@@ -4,7 +4,7 @@ use super::pdh::{Counter, Query, values};
 use super::registry::Key;
 use super::sensor;
 use super::sockets::Sockets;
-use super::{Handle, from_ptr, is_admin, narrow, wide};
+use super::{Handle, afterburner, from_ptr, is_admin, narrow, wide};
 use crate::platform::{Collector, smbios};
 use crate::telemetry::engine::unix_now;
 use crate::telemetry::model::*;
@@ -110,6 +110,7 @@ pub struct Windows {
     titles: HashMap<Str, Option<Str>>,
     sockets: Sockets,
     temp: sensor::Watch,
+    watch_cores: bool,
     cores: Vec<(i64, i64)>,
     net_prev: HashMap<String, (u64, u64)>,
     disk_info: HashMap<String, DiskInfo>,
@@ -138,6 +139,7 @@ impl Windows {
             titles: HashMap::new(),
             sockets: Sockets::default(),
             temp: sensor::Watch::start(),
+            watch_cores: false,
             cores: Vec::new(),
             net_prev: HashMap::new(),
             disk_info: HashMap::new(),
@@ -204,6 +206,9 @@ impl Windows {
         let temp = self.temp.latest();
         c.temp = temp.unwrap_or_default();
         c.temp_locked = temp.is_err();
+        if self.watch_cores {
+            c.temps = afterburner::core_temps(c.cores.len());
+        }
         // SAFETY: no preconditions.
         c.uptime = unsafe { GetTickCount64() } as f64 / 1000.0;
         c
@@ -434,6 +439,10 @@ impl Windows {
 }
 
 impl Collector for Windows {
+    fn watch_cores(&mut self, on: bool) {
+        self.watch_cores = on;
+    }
+
     fn sample(&mut self) -> Snapshot {
         self.round += 1;
         let now = Instant::now();

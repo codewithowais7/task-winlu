@@ -24,6 +24,15 @@ pub enum Col {
     Nice,
     Virt,
     Rss,
+    #[cfg(target_os = "windows")]
+    Commit,
+    #[cfg(target_os = "windows")]
+    Handles,
+    Read,
+    Write,
+    Reads,
+    Writes,
+    Cores,
     Started,
     Path,
     Cmd,
@@ -137,6 +146,7 @@ fn in_order(needle: &str, hay: &str) -> bool {
 fn compare(col: Col, a: (&Row, Option<&Proc>), b: (&Row, Option<&Proc>)) -> Ordering {
     let num = |x: Option<f32>, y: Option<f32>| x.unwrap_or(-1.0).total_cmp(&y.unwrap_or(-1.0));
     let field = |f: &dyn Fn(&Proc) -> i64| a.1.map(f).cmp(&b.1.map(f));
+    let part = |f: &dyn Fn(&Proc) -> Option<f32>| num(a.1.and_then(f), b.1.and_then(f));
     let text = |f: &dyn Fn(&Proc) -> Str| a.1.map(f).cmp(&b.1.map(f));
     let (s, t) = (&a.0.sums, &b.0.sums);
     match col {
@@ -155,6 +165,15 @@ fn compare(col: Col, a: (&Row, Option<&Proc>), b: (&Row, Option<&Proc>)) -> Orde
         Col::Nice => field(&|p| p.nice.unwrap_or(0).into()),
         Col::Virt => field(&|p| p.virt as i64),
         Col::Rss => field(&|p| p.rss as i64),
+        #[cfg(target_os = "windows")]
+        Col::Commit => field(&|p| p.commit.unwrap_or(0) as i64),
+        #[cfg(target_os = "windows")]
+        Col::Handles => field(&|p| p.handles.unwrap_or(0).into()),
+        Col::Read => part(&|p| p.disk_read),
+        Col::Write => part(&|p| p.disk_write),
+        Col::Reads => part(&|p| p.reads),
+        Col::Writes => part(&|p| p.writes),
+        Col::Cores => text(&|p| p.cores.clone().unwrap_or_default()),
         Col::Started => field(&|p| (p.started * 100.0) as i64),
         Col::User => text(&|p| p.user.clone()),
         Col::Path => text(&|p| p.exe.clone()),
@@ -356,11 +375,16 @@ mod tests {
             virt: 0,
             disk_read: (pid != 1).then_some(1.0),
             disk_write: None,
+            reads: None,
+            writes: None,
             net: None,
             gpu: None,
             threads: 2,
             priority: 20,
             nice: Some(0),
+            cores: None,
+            handles: None,
+            commit: None,
         }
     }
 

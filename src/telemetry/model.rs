@@ -80,12 +80,35 @@ pub struct Proc {
     pub virt: u64,
     pub disk_read: Option<f32>,
     pub disk_write: Option<f32>,
+    /// How often it read and wrote, per second.
+    pub reads: Option<f32>,
+    pub writes: Option<f32>,
     pub net: Option<f32>,
     pub gpu: Option<f32>,
     pub threads: u32,
     /// Kernel priority (`PRI` on Linux, base priority on Windows).
     pub priority: i32,
     pub nice: Option<i32>,
+    /// The logical processors it may run on.
+    pub cores: Option<Str>,
+    /// Windows only, and so is the next.
+    pub handles: Option<u32>,
+    pub commit: Option<u64>,
+}
+
+/// Names the processors that are `true`, such as "0-3, 8".
+pub fn core_names(on: impl IntoIterator<Item = bool>) -> String {
+    let on: Vec<bool> = on.into_iter().collect();
+    if on.iter().all(|c| *c) {
+        return "All".into();
+    }
+    let mut at = 0;
+    let runs = on.chunk_by(|a, b| a == b).filter_map(|run| {
+        let (first, last) = (at, at + run.len() - 1);
+        at += run.len();
+        run[0].then(|| if first == last { first.to_string() } else { format!("{first}-{last}") })
+    });
+    runs.collect::<Vec<_>>().join(", ")
 }
 
 impl Proc {
@@ -429,6 +452,12 @@ mod tests {
     fn descendants_survive_cycles() {
         let rows = [(1, 2, 5), (2, 1, 5)];
         assert_eq!(descendants(1, &rows), [(2, 5)]);
+    }
+
+    #[test]
+    fn processors_are_named_in_runs() {
+        let names = |s: &str| core_names(s.chars().map(|c| c == '1'));
+        assert_eq!(["1111", "1000", "11110000", "011001", "1101"].map(names), ["All", "0", "0-3", "1-2, 5", "0-1, 3"]);
     }
 
     #[test]

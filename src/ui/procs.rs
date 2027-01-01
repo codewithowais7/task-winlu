@@ -49,7 +49,16 @@ const DETAILS: &[Col] = &[
     Col::Priority,
     #[cfg(target_os = "linux")]
     Col::Nice,
+    #[cfg(target_os = "windows")]
+    Col::Commit,
     Col::Threads,
+    #[cfg(target_os = "windows")]
+    Col::Handles,
+    Col::Cores,
+    Col::Read,
+    Col::Write,
+    Col::Reads,
+    Col::Writes,
     Col::Started,
     Col::Path,
     Col::Cmd,
@@ -137,6 +146,15 @@ fn title(c: Col) -> &'static str {
         Col::Nice => "Nice",
         Col::Virt => "Virtual",
         Col::Rss => "Resident",
+        #[cfg(target_os = "windows")]
+        Col::Commit => "Commit",
+        #[cfg(target_os = "windows")]
+        Col::Handles => "Handles",
+        Col::Cores => "CPU affinity",
+        Col::Read => "Read",
+        Col::Write => "Written",
+        Col::Reads => "Reads/s",
+        Col::Writes => "Writes/s",
         Col::Started => "Started",
         Col::Path => "Path",
         Col::Cmd => "Command line",
@@ -154,12 +172,22 @@ fn hint(c: Col) -> &'static str {
         Col::Gpu => "Busiest GPU engine",
         Col::Rss => "Physical memory in use, including shared pages",
         Col::Virt => "Reserved address space",
+        #[cfg(target_os = "windows")]
+        Col::Commit => "Memory that Windows keeps ready for this process, in RAM or in the page file",
+        #[cfg(target_os = "windows")]
+        Col::Handles => "Open files, registry keys, windows and other things of the system",
+        Col::Cores => "The logical processors that this process may run on",
+        Col::Read => "Bytes read per second",
+        Col::Write => "Bytes written per second",
+        Col::Reads => "How often it reads per second, also from the cache",
+        Col::Writes => "How often it writes per second, also to the cache",
         _ => "",
     }
 }
 
 fn numeric(c: Col) -> bool {
-    !matches!(c, Col::Name | Col::User | Col::Status | Col::Path | Col::Cmd | Col::Started)
+    // Windows has names for its priorities.
+    !matches!(c, Col::Name | Col::User | Col::Status | Col::Path | Col::Cmd | Col::Started | Col::Cores) && !(c == Col::Priority && cfg!(target_os = "windows"))
 }
 
 /// Whether a column tells how busy something is. These are tinted, and joined without gaps.
@@ -207,7 +235,12 @@ fn column(c: Col, live: bool) -> Column {
         Col::Started => 104.0,
         #[cfg(target_os = "linux")]
         Col::Nice => 52.0,
-        Col::Rss | Col::Virt => 82.0,
+        Col::Rss | Col::Virt | Col::Read | Col::Write => 82.0,
+        #[cfg(target_os = "windows")]
+        Col::Commit => 82.0,
+        #[cfg(target_os = "windows")]
+        Col::Priority => 96.0,
+        Col::Cores => 92.0,
         Col::Pid | Col::Ppid | Col::Cpu => 62.0,
         _ => 66.0,
     };
@@ -231,15 +264,38 @@ fn value(c: Col, r: &Row, p: Option<&Proc>, now: f64) -> String {
         Col::Ppid => field(&|p| p.ppid.to_string()),
         Col::User => field(&|p| if p.user.is_empty() { f::NONE.into() } else { p.user.to_string() }),
         Col::Status => field(&|p| p.state.label().into()),
-        Col::Priority => field(&|p| p.priority.to_string()),
+        Col::Priority => field(&|p| priority(p.priority)),
         #[cfg(target_os = "linux")]
         Col::Nice => field(&|p| f::opt(p.nice, |n| n.to_string())),
         Col::Virt => field(&|p| memory(p.virt)),
         Col::Rss => field(&|p| memory(p.rss)),
+        #[cfg(target_os = "windows")]
+        Col::Commit => field(&|p| f::opt(p.commit, memory)),
+        #[cfg(target_os = "windows")]
+        Col::Handles => field(&|p| f::opt(p.handles, |n| n.to_string())),
+        Col::Cores => field(&|p| p.cores.as_deref().unwrap_or(f::NONE).to_owned()),
+        Col::Read => field(&|p| f::opt(p.disk_read, f::table_rate)),
+        Col::Write => field(&|p| f::opt(p.disk_write, f::table_rate)),
+        Col::Reads => field(&|p| f::opt(p.reads, |n| format!("{n:.0}"))),
+        Col::Writes => field(&|p| f::opt(p.writes, |n| format!("{n:.0}"))),
         Col::Started => field(&|p| f::moment(p.started, now)),
         Col::Path => field(&|p| p.exe.to_string()),
         Col::Cmd => field(&|p| p.cmd.to_string()),
     }
+}
+
+/// The name of a base priority on Windows. Some processes of the system have one between the names.
+pub fn priority(v: i32) -> String {
+    let name = match v {
+        4 => "Low",
+        6 => "Below normal",
+        8 => "Normal",
+        10 => "Above normal",
+        13 => "High",
+        24 => "Realtime",
+        _ => "",
+    };
+    if cfg!(target_os = "linux") || name.is_empty() { v.to_string() } else { name.into() }
 }
 
 /// How strongly to tint a cell, 0 to 1.
@@ -749,11 +805,16 @@ mod tests {
             virt: 0,
             disk_read: None,
             disk_write: None,
+            reads: None,
+            writes: None,
             net: None,
             gpu: None,
             threads: 1,
             priority: 20,
             nice: Some(0),
+            cores: None,
+            handles: None,
+            commit: None,
         };
         let key = Key::Proc(p.pid, p.start);
         (Row { key, label: p.name.clone(), depth: 0, index: Some(0), members: vec![0], open: None, sums: rows::Sums::default() }, p)

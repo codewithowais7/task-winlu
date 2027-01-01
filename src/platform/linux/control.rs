@@ -112,13 +112,7 @@ impl Control for LinuxControl {
             .collect();
         d.files.sort_by_key(|f| f.split(' ').next().and_then(|n| n.parse::<u32>().ok()));
         let logical = std::thread::available_parallelism().map_or(1, usize::from).max(online_cpus());
-        // SAFETY: the kernel fills at most the size it is given; CPU_ISSET bounds-checks.
-        unsafe {
-            let mut set: libc::cpu_set_t = std::mem::zeroed();
-            if libc::sched_getaffinity(p.pid as i32, size_of_val(&set), &raw mut set) == 0 {
-                d.affinity = (0..logical).map(|i| libc::CPU_ISSET(i, &set)).collect();
-            }
-        }
+        d.affinity = super::collect::affinity(p.pid, logical).unwrap_or_default();
         d.facts.push(("Threads", st.threads.to_string()));
         Ok(d)
     }

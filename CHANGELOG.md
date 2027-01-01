@@ -2,6 +2,10 @@
 
 What changes for the people who use Task Winlu. Versions follow [Semantic Versioning](https://semver.org).
 
+## 0.6.2
+
+- **Updates work again on Windows when one of GitHub's servers is out of reach.** The download stopped with "the server did not answer in time", each time again, although the internet was fine. It now takes the server that answers first. To get here from 0.6.0 or 0.6.1, you may have to download it once more by hand.
+
 ## 0.6.1
 
 - **The GPU page shows much more.** On Windows: graphs for 3D, copy, video encode, video decode and shared memory, the driver with its date, where the card is plugged in, its DirectX level and the memory it keeps for itself. On Ubuntu, NVIDIA cards show video encode and decode.

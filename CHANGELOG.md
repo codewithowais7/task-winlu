@@ -2,7 +2,7 @@
 
 What changes for the people who use Task Winlu. Versions follow [Semantic Versioning](https://semver.org).
 
-## Next
+## 0.5.0
 
 - **More in Details:** the CPU affinity of each process, what it reads and writes per second and how often, and on Windows its handles, its commit size and the name of its priority.
 - **Your own columns in Details.** Right-click the title of a column to move or hide it, or pick from all of them under **… → Choose columns**.

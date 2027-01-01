@@ -24,6 +24,15 @@ pub enum Col {
     Nice,
     Virt,
     Rss,
+    #[cfg(target_os = "windows")]
+    Commit,
+    #[cfg(target_os = "windows")]
+    Handles,
+    Read,
+    Write,
+    Reads,
+    Writes,
+    Cores,
     Started,
     Path,
     Cmd,
@@ -116,7 +125,7 @@ fn key_of(p: &Proc) -> Key {
     Key::Proc(p.pid, p.start)
 }
 
-/// Every word must appear somewhere, or its letters in order in the name ("ffx" finds Firefox).
+/// Every word must fit: as a [`filter`], or by appearing somewhere, or its letters in order in the name ("ffx" finds Firefox).
 pub fn matches(p: &Proc, query: &str) -> bool {
     if query.trim().is_empty() {
         return true;
@@ -125,8 +134,36 @@ pub fn matches(p: &Proc, query: &str) -> bool {
     let app = p.app.as_deref().unwrap_or_default().to_lowercase();
     let rest = format!("{} {} {}", p.pid, p.user, p.cmd).to_lowercase();
     query.to_lowercase().split_whitespace().all(|w| {
+        if let Some(fits) = filter(p, w) {
+            return fits;
+        }
         name.contains(w) || app.contains(w) || rest.contains(w) || w.len() > 2 && (in_order(w, &name) || in_order(w, &app))
     })
+}
+
+/// What a word such as `cpu>5`, `mem<200` (in MB), `user:sam` or `status:suspended` says about a
+/// process. `None` for a word to look for.
+fn filter(p: &Proc, word: &str) -> Option<bool> {
+    let at = word.find(['>', '<', ':'])?;
+    let (what, want) = (&word[..at], &word[at + 1..]);
+    if word[at..].starts_with(':') {
+        let text = match what {
+            "user" => p.user.to_lowercase(),
+            "status" => p.state.label().to_lowercase(),
+            _ => return None,
+        };
+        return Some(text.contains(want));
+    }
+    let have = match what {
+        "cpu" => p.cpu,
+        "mem" => p.mem as f32 / (1 << 20) as f32,
+        "gpu" => p.gpu.unwrap_or(0.0),
+        "priority" => p.priority as f32,
+        _ => return None,
+    };
+    // Somebody who has only written `cpu>` so far sees everything.
+    let Ok(want) = want.parse::<f32>() else { return Some(true) };
+    Some(if word[at..].starts_with('>') { have > want } else { have < want })
 }
 
 fn in_order(needle: &str, hay: &str) -> bool {
@@ -137,6 +174,7 @@ fn in_order(needle: &str, hay: &str) -> bool {
 fn compare(col: Col, a: (&Row, Option<&Proc>), b: (&Row, Option<&Proc>)) -> Ordering {
     let num = |x: Option<f32>, y: Option<f32>| x.unwrap_or(-1.0).total_cmp(&y.unwrap_or(-1.0));
     let field = |f: &dyn Fn(&Proc) -> i64| a.1.map(f).cmp(&b.1.map(f));
+    let part = |f: &dyn Fn(&Proc) -> Option<f32>| num(a.1.and_then(f), b.1.and_then(f));
     let text = |f: &dyn Fn(&Proc) -> Str| a.1.map(f).cmp(&b.1.map(f));
     let (s, t) = (&a.0.sums, &b.0.sums);
     match col {
@@ -155,6 +193,15 @@ fn compare(col: Col, a: (&Row, Option<&Proc>), b: (&Row, Option<&Proc>)) -> Orde
         Col::Nice => field(&|p| p.nice.unwrap_or(0).into()),
         Col::Virt => field(&|p| p.virt as i64),
         Col::Rss => field(&|p| p.rss as i64),
+        #[cfg(target_os = "windows")]
+        Col::Commit => field(&|p| p.commit.unwrap_or(0) as i64),
+        #[cfg(target_os = "windows")]
+        Col::Handles => field(&|p| p.handles.unwrap_or(0).into()),
+        Col::Read => part(&|p| p.disk_read),
+        Col::Write => part(&|p| p.disk_write),
+        Col::Reads => part(&|p| p.reads),
+        Col::Writes => part(&|p| p.writes),
+        Col::Cores => text(&|p| p.cores.clone().unwrap_or_default()),
         Col::Started => field(&|p| (p.started * 100.0) as i64),
         Col::User => text(&|p| p.user.clone()),
         Col::Path => text(&|p| p.exe.clone()),
@@ -356,11 +403,16 @@ mod tests {
             virt: 0,
             disk_read: (pid != 1).then_some(1.0),
             disk_write: None,
+            reads: None,
+            writes: None,
             net: None,
             gpu: None,
             threads: 2,
             priority: 20,
             nice: Some(0),
+            cores: None,
+            handles: None,
+            commit: None,
         }
     }
 
@@ -414,6 +466,17 @@ mod tests {
         assert_eq!(names(Layout::Processes(ViewKey::Flat), "firefox 12", &[]), ["Web Content"]);
         assert_eq!(names(Layout::Processes(ViewKey::Flat), "root", &[]), ["init"]);
         assert!(names(GROUPED, "nothing-like-this", &[]).is_empty());
+    }
+
+    #[test]
+    fn a_search_can_ask_for_numbers_users_and_states() {
+        let flat = |query: &str| names(Layout::Processes(ViewKey::Flat), query, &[]);
+        assert_eq!(flat("cpu>4"), ["Web Content", "firefox"]);
+        assert_eq!(flat("cpu>0.5 cpu<3 user:sam"), ["agent", "Web Content"]);
+        assert_eq!(flat("user:root"), ["init"]);
+        assert!(flat("status:suspended").is_empty() && flat("mem>1").is_empty());
+        assert_eq!((flat("cpu>").len(), flat("mem<2").len()), (6, 6));
+        assert!(flat("c:").is_empty(), "other words are only looked for");
     }
 
     #[test]

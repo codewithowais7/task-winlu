@@ -29,11 +29,14 @@ struct Known {
     app: Option<Str>,
     kind: ProcKind,
     ticks: u64,
-    io: Option<(u64, u64)>,
+    io: Option<Io>,
     /// The desktop moves a new process into its app cgroup shortly after the fork.
     settling: u8,
     seen: u64,
 }
+
+/// Bytes read and written, and how often.
+type Io = [u64; 4];
 
 struct DiskInfo {
     model: String,
@@ -303,7 +306,7 @@ impl Linux {
                     let (ticks, io) = match &old {
                         Some(k) => (k.ticks, k.io),
                         // Started since the last round: everything it used is new.
-                        None if round > 1 => (0, Some((0, 0))),
+                        None if round > 1 => (0, Some([0; 4])),
                         None => (st.ticks, io),
                     };
                     let comm = st.comm;
@@ -311,10 +314,7 @@ impl Linux {
                 }
             };
             let rate = |now: u64, then: u64| (now.saturating_sub(then) as f64 / dt) as f32;
-            let (read, write) = match (io, k.io) {
-                (Some(n), Some(p)) => (Some(rate(n.0, p.0)), Some(rate(n.1, p.1))),
-                _ => (None, None),
-            };
+            let [read, write, reads, writes] = [0, 1, 2, 3].map(|i| Some(rate(io?[i], k.io?[i])));
             out.push(Proc {
                 pid,
                 ppid: st.ppid,
@@ -327,20 +327,15 @@ impl Linux {
                 icon: k.icon.clone(),
                 cmd: k.cmd.clone(),
                 user: k.user.clone(),
-                state: match st.state {
-                    b'R' => ProcState::Running,
-                    b'D' => ProcState::DiskWait,
-                    b'T' | b't' => ProcState::Suspended,
-                    b'Z' | b'X' => ProcState::Zombie,
-                    b'I' => ProcState::Idle,
-                    _ => ProcState::Sleeping,
-                },
+                state: state(st.state),
                 cpu: (st.ticks.saturating_sub(k.ticks) as f64 / capacity * 100.0).min(100.0) as f32,
                 mem: st.rss_pages.saturating_sub(shared) * self.page,
                 rss: st.rss_pages * self.page,
                 virt: st.vsize,
                 disk_read: read,
                 disk_write: write,
+                reads,
+                writes,
                 net: traffic
                     .as_ref()
                     .filter(|_| me == 0 || uid == me)
@@ -349,6 +344,9 @@ impl Linux {
                 threads: st.threads,
                 priority: st.priority,
                 nice: Some(st.nice),
+                cores: affinity(pid, self.cpu_fixed.logical as usize).map(|c| core_names(c).into()),
+                handles: None,
+                commit: None,
             });
             (k.ticks, k.io, k.seen) = (st.ticks, io, round);
             self.known.insert(pid, k);
@@ -405,9 +403,30 @@ fn parse_cpu_line(l: &str) -> Option<(u64, u64)> {
     Some((total - v.get(3)? - v.get(4)?, total))
 }
 
-fn parse_io(s: &str) -> Option<(u64, u64)> {
+fn parse_io(s: &str) -> Option<Io> {
     let get = |k: &str| s.lines().find_map(|l| l.strip_prefix(k)?.trim().parse().ok());
-    Some((get("read_bytes:")?, get("write_bytes:")?))
+    Some([get("read_bytes:")?, get("write_bytes:")?, get("syscr:")?, get("syscw:")?])
+}
+
+pub fn state(letter: u8) -> ProcState {
+    match letter {
+        b'R' => ProcState::Running,
+        b'D' => ProcState::DiskWait,
+        b'T' | b't' => ProcState::Suspended,
+        b'Z' | b'X' => ProcState::Zombie,
+        b'I' => ProcState::Idle,
+        _ => ProcState::Sleeping,
+    }
+}
+
+/// Which of the `logical` processors a process may run on.
+pub fn affinity(pid: u32, logical: usize) -> Option<Vec<bool>> {
+    // SAFETY: the kernel fills at most the size it is given; CPU_ISSET bounds-checks.
+    unsafe {
+        let mut set: libc::cpu_set_t = std::mem::zeroed();
+        let ok = libc::sched_getaffinity(pid as i32, size_of_val(&set), &raw mut set) == 0;
+        ok.then(|| (0..logical).map(|i| libc::CPU_ISSET(i, &set)).collect())
+    }
 }
 
 /// When the computer was started. The clock can be set while Task Winlu runs, but a few hundredths

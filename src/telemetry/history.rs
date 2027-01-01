@@ -606,11 +606,16 @@ mod tests {
             virt: 0,
             disk_read: None,
             disk_write: None,
+            reads: None,
+            writes: None,
             net: None,
             gpu: None,
             threads: 1,
             priority: 0,
             nice: None,
+            cores: None,
+            handles: None,
+            commit: None,
         }
     }
 

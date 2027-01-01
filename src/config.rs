@@ -41,6 +41,8 @@ pub struct Config {
     pub page: usize,
     /// Whether the names of the pages stand beside their icons.
     pub names: bool,
+    /// The columns of Details by their titles, in order. Empty means all of them.
+    pub columns: Vec<String>,
 }
 
 impl Default for Config {
@@ -62,6 +64,7 @@ impl Default for Config {
             per_core: false,
             page: 0,
             names: true,
+            columns: Vec::new(),
         }
     }
 }

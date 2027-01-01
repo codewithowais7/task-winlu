@@ -110,7 +110,7 @@ pub fn show(ui: &mut Ui, p: &Palette, st: &mut State) {
             let mut more: Vec<(&str, String)> = d.facts.iter().map(|(k, v)| (&**k, v.to_string())).collect();
             if !d.affinity.is_empty() {
                 let on = d.affinity.iter().filter(|c| **c).count();
-                more.push(("CPU affinity", format!("{on} of {} logical processors", d.affinity.len())));
+                more.push(("CPU affinity", if on == d.affinity.len() { format!("All {on} logical processors") } else { format!("{} ({on} of {})", core_names(d.affinity.iter().copied()), d.affinity.len()) }));
             }
             ui.add_space(INSET);
             widgets::facts(ui, p, &more);
@@ -125,6 +125,7 @@ pub fn show(ui: &mut Ui, p: &Palette, st: &mut State) {
                     ui.painter().rect_filled(egui::Rect::from_min_size(r.min, egui::vec2(w, 4.0)), 2.0, p.accent);
                 }
             });
+            section(ui, p, "Threads", d.threads.len(), false, |ui| list(ui, p, &d.threads, "None that you may see."));
             section(ui, p, d.files_label, d.files.len(), false, |ui| list(ui, p, &d.files, "None that you may see."));
             let note = d.env_note.as_deref().unwrap_or("Empty.");
             section(ui, p, "Environment", d.env.len(), false, |ui| list(ui, p, &d.env, note));

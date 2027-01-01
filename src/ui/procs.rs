@@ -24,10 +24,14 @@ pub struct Table {
     flipped: HashSet<Key>,
     /// Counts changes of `flipped`, to notice when `rows` is stale.
     flips: u64,
+    /// The rows before the last change of `flipped`. The ones that came fade in.
+    before: HashSet<Key>,
     rows: Arc<Vec<Row>>,
     stamp: Option<Stamp>,
     selected: Option<Key>,
     scroll_to: Option<usize>,
+    /// To be brought into view as soon as its row is known.
+    wanted: Option<Key>,
     /// The row under the pointer in the last frame.
     hover: Option<usize>,
     /// Where the user pulled the end of the list.
@@ -49,11 +53,84 @@ const DETAILS: &[Col] = &[
     Col::Priority,
     #[cfg(target_os = "linux")]
     Col::Nice,
+    #[cfg(target_os = "windows")]
+    Col::Commit,
     Col::Threads,
+    #[cfg(target_os = "windows")]
+    Col::Handles,
+    Col::Cores,
+    Col::Read,
+    Col::Write,
+    Col::Reads,
+    Col::Writes,
     Col::Started,
     Col::Path,
     Col::Cmd,
 ];
+
+/// The columns of Details that the user wants, in their order. The name always stands first.
+fn chosen(titles: &[String]) -> Vec<Col> {
+    if titles.is_empty() {
+        return DETAILS.to_vec();
+    }
+    // Another version, or the other system, may have saved a column that is not known here.
+    let others = titles.iter().filter_map(|t| DETAILS[1..].iter().find(|c| title(**c) == t));
+    [Col::Name].iter().chain(others).copied().collect()
+}
+
+fn titles(cols: &[Col]) -> Vec<String> {
+    cols.iter().map(|c| title(*c).to_owned()).collect()
+}
+
+/// Shows a column of Details or hides it. One that comes back stands where it usually does.
+fn switch_column(cols: &mut Vec<Col>, c: Col) {
+    if let Some(at) = cols.iter().position(|x| *x == c) {
+        cols.remove(at);
+        return;
+    }
+    let after = DETAILS.iter().skip_while(|x| **x != c).skip(1).find_map(|next| cols.iter().position(|x| x == next));
+    cols.insert(after.unwrap_or(cols.len()), c);
+}
+
+/// Which columns Details has.
+pub fn columns(ui: &mut Ui, chosen_now: &mut Vec<String>) {
+    let mut cols = chosen(chosen_now);
+    egui::Grid::new("columns").spacing(vec2(24.0, 4.0)).show(ui, |ui| {
+        for (i, c) in DETAILS[1..].iter().enumerate() {
+            if ui.checkbox(&mut cols.contains(c), title(*c)).changed() {
+                switch_column(&mut cols, *c);
+                *chosen_now = titles(&cols);
+            }
+            if i % 3 == 2 {
+                ui.end_row();
+            }
+        }
+    });
+}
+
+/// What can be done with one column of Details. `true` to choose from all of them.
+fn column_menu(ui: &mut Ui, c: Col, chosen_now: &mut Vec<String>) -> bool {
+    let mut cols = chosen(chosen_now);
+    let at = cols.iter().position(|x| *x == c).unwrap_or(0);
+    let last = cols.len() - 1;
+    if c != Col::Name {
+        let mut done = true;
+        if ui.add_enabled(at > 1, egui::Button::new("Move left")).clicked() {
+            cols.swap(at, at - 1);
+        } else if ui.add_enabled(at < last, egui::Button::new("Move right")).clicked() {
+            cols.swap(at, at + 1);
+        } else if ui.button("Hide").clicked() {
+            cols.remove(at);
+        } else {
+            done = false;
+        }
+        if done {
+            *chosen_now = titles(&cols);
+        }
+        ui.separator();
+    }
+    ui.button("Choose columns\u{2026}").clicked()
+}
 
 pub fn tables() -> [Table; 3] {
     [PROCESSES, USERS, DETAILS].map(|cols| Table {
@@ -61,10 +138,12 @@ pub fn tables() -> [Table; 3] {
         sort: (Col::Cpu, true),
         flipped: HashSet::new(),
         flips: 0,
+        before: HashSet::new(),
         rows: Arc::default(),
         stamp: None,
         selected: None,
         scroll_to: None,
+        wanted: None,
         hover: None,
         pulled: None,
     })
@@ -98,6 +177,7 @@ impl Table {
             self.flipped.insert(key.clone());
         }
         self.flips += 1;
+        self.before = self.rows.iter().map(|r| r.key.clone()).collect();
     }
 
     pub fn set_open(&mut self, open: bool) {
@@ -115,6 +195,10 @@ impl Table {
             let r = Request { layout, query, sort: self.sort, flipped: &self.flipped };
             self.rows = Arc::new(rows::build(&snap.procs, &r));
             self.stamp = Some(stamp);
+        }
+        if let Some(key) = self.wanted.take() {
+            self.scroll_to = self.rows.iter().position(|r| r.key == key);
+            self.selected = Some(key);
         }
     }
 }
@@ -137,6 +221,15 @@ fn title(c: Col) -> &'static str {
         Col::Nice => "Nice",
         Col::Virt => "Virtual",
         Col::Rss => "Resident",
+        #[cfg(target_os = "windows")]
+        Col::Commit => "Commit",
+        #[cfg(target_os = "windows")]
+        Col::Handles => "Handles",
+        Col::Cores => "CPU affinity",
+        Col::Read => "Read",
+        Col::Write => "Written",
+        Col::Reads => "Reads/s",
+        Col::Writes => "Writes/s",
         Col::Started => "Started",
         Col::Path => "Path",
         Col::Cmd => "Command line",
@@ -154,12 +247,22 @@ fn hint(c: Col) -> &'static str {
         Col::Gpu => "Busiest GPU engine",
         Col::Rss => "Physical memory in use, including shared pages",
         Col::Virt => "Reserved address space",
+        #[cfg(target_os = "windows")]
+        Col::Commit => "Memory that Windows keeps ready for this process, in RAM or in the page file",
+        #[cfg(target_os = "windows")]
+        Col::Handles => "Open files, registry keys, windows and other things of the system",
+        Col::Cores => "The logical processors that this process may run on",
+        Col::Read => "Bytes read per second",
+        Col::Write => "Bytes written per second",
+        Col::Reads => "How often it reads per second, also from the cache",
+        Col::Writes => "How often it writes per second, also to the cache",
         _ => "",
     }
 }
 
 fn numeric(c: Col) -> bool {
-    !matches!(c, Col::Name | Col::User | Col::Status | Col::Path | Col::Cmd | Col::Started)
+    // Windows has names for its priorities.
+    !matches!(c, Col::Name | Col::User | Col::Status | Col::Path | Col::Cmd | Col::Started | Col::Cores) && !(c == Col::Priority && cfg!(target_os = "windows"))
 }
 
 /// Whether a column tells how busy something is. These are tinted, and joined without gaps.
@@ -207,7 +310,12 @@ fn column(c: Col, live: bool) -> Column {
         Col::Started => 104.0,
         #[cfg(target_os = "linux")]
         Col::Nice => 52.0,
-        Col::Rss | Col::Virt => 82.0,
+        Col::Rss | Col::Virt | Col::Read | Col::Write => 82.0,
+        #[cfg(target_os = "windows")]
+        Col::Commit => 82.0,
+        #[cfg(target_os = "windows")]
+        Col::Priority => 106.0,
+        Col::Cores => 92.0,
         Col::Pid | Col::Ppid | Col::Cpu => 62.0,
         _ => 66.0,
     };
@@ -231,15 +339,38 @@ fn value(c: Col, r: &Row, p: Option<&Proc>, now: f64) -> String {
         Col::Ppid => field(&|p| p.ppid.to_string()),
         Col::User => field(&|p| if p.user.is_empty() { f::NONE.into() } else { p.user.to_string() }),
         Col::Status => field(&|p| p.state.label().into()),
-        Col::Priority => field(&|p| p.priority.to_string()),
+        Col::Priority => field(&|p| priority(p.priority)),
         #[cfg(target_os = "linux")]
         Col::Nice => field(&|p| f::opt(p.nice, |n| n.to_string())),
         Col::Virt => field(&|p| memory(p.virt)),
         Col::Rss => field(&|p| memory(p.rss)),
+        #[cfg(target_os = "windows")]
+        Col::Commit => field(&|p| f::opt(p.commit, memory)),
+        #[cfg(target_os = "windows")]
+        Col::Handles => field(&|p| f::opt(p.handles, |n| n.to_string())),
+        Col::Cores => field(&|p| p.cores.as_deref().unwrap_or(f::NONE).to_owned()),
+        Col::Read => field(&|p| f::opt(p.disk_read, f::table_rate)),
+        Col::Write => field(&|p| f::opt(p.disk_write, f::table_rate)),
+        Col::Reads => field(&|p| f::opt(p.reads, |n| format!("{n:.0}"))),
+        Col::Writes => field(&|p| f::opt(p.writes, |n| format!("{n:.0}"))),
         Col::Started => field(&|p| f::moment(p.started, now)),
         Col::Path => field(&|p| p.exe.to_string()),
         Col::Cmd => field(&|p| p.cmd.to_string()),
     }
+}
+
+/// The name of a base priority on Windows. Some processes of the system have one between the names.
+pub fn priority(v: i32) -> String {
+    let name = match v {
+        4 => "Low",
+        6 => "Below normal",
+        8 => "Normal",
+        10 => "Above normal",
+        13 => "High",
+        24 => "Realtime",
+        _ => "",
+    };
+    if cfg!(target_os = "linux") || name.is_empty() { v.to_string() } else { name.into() }
 }
 
 /// How strongly to tint a cell, 0 to 1.
@@ -284,14 +415,20 @@ pub fn show(ui: &mut Ui, p: &Palette, st: &mut State, t: usize) {
 
     let page = ui.max_rect();
     let hover = table.hover.take();
-    let cols = if live { fitting(table.cols, page.width()) } else { table.cols.to_vec() };
+    let cols = if live { fitting(table.cols, page.width()) } else { chosen(&st.cfg.columns) };
     let is_section = |r: &Row| matches!(r.key, Key::Section(_));
+    let unfold = if table.before.is_empty() { 1.0 } else { motion::appear(ui.ctx(), egui::Id::unique(("unfold", t, table.flips)), 0.16) };
+    if unfold >= 1.0 {
+        table.before.clear();
+    }
+    let (columns, mut choose) = (&mut st.cfg.columns, false);
     ui.scope(|ui| {
         let wide = egui::ScrollArea::horizontal().auto_shrink(false).show(ui, |ui| {
             ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
             ui.visuals_mut().table.cell_margin = egui::Margin::ZERO;
             let mut b = TableBuilder::new(ui)
-                .id_salt(("processes", t))
+                // The widths belong to the columns, not to their places.
+                .id_salt(("processes", t, (!live).then_some(&cols)))
                 .sense(Sense::click())
                 .resizable(true)
                 .auto_shrink(false)
@@ -308,7 +445,12 @@ pub fn show(ui: &mut Ui, p: &Palette, st: &mut State, t: usize) {
             let body = b.header(if live { HEAD } else { 34.0 }, |mut h| {
                 for &c in &cols {
                     let total = totals.iter().find(|x| live && x.col == c);
-                    h.col(|ui| header(ui, p, c, total, &mut table.sort));
+                    h.col(|ui| {
+                        let r = header(ui, p, c, total, &mut table.sort);
+                        if !live {
+                            Popup::context_menu(&r).style(theme::menu).show(|ui| choose |= column_menu(ui, c, columns));
+                        }
+                    });
                 }
             })
             .body(|body| {
@@ -318,10 +460,14 @@ pub fn show(ui: &mut Ui, p: &Palette, st: &mut State, t: usize) {
                     let r = &list[i];
                     let selected = table.selected.as_ref() == Some(&r.key);
                     line.set_selected(selected);
+                    let fresh = unfold < 1.0 && !table.before.contains(&r.key);
                     let proc = r.index.map(|i| &snap.procs[i]);
                     let veil = widgets::row_veil(p, selected, hover == Some(i) && !is_section(r));
                     for &c in &cols {
                         line.col(|ui| {
+                            if fresh {
+                                ui.multiply_opacity(unfold);
+                            }
                             if c == Col::Name {
                                 widgets::row_back(ui, page, veil);
                                 name_cell(ui, p, r, &snap, folds.then_some(titled), thumbs, &mut flip);
@@ -363,6 +509,9 @@ pub fn show(ui: &mut Ui, p: &Palette, st: &mut State, t: usize) {
     });
     if table.hover != hover {
         ui.ctx().request_repaint();
+    }
+    if choose {
+        st.dialog = Some(Dialog::Columns);
     }
 
     if list.is_empty() {
@@ -414,6 +563,23 @@ pub fn views(ui: &mut Ui, p: &Palette, st: &mut State) {
     widgets::choice(ui, p, &mut st.cfg.view, &[(View::Grouped, "Apps"), (View::Tree, "Tree"), (View::Flat, "List")]);
 }
 
+/// Sorts like a click on the title of a column. Choosing the same one again turns the order around.
+pub fn sort_menu(ui: &mut Ui, st: &mut State, t: usize) {
+    let table = &mut st.tables[t];
+    let room = ui.ctx().content_rect().height() * 0.6;
+    egui::ScrollArea::vertical().max_height(room).show(ui, |ui| {
+        for &c in table.cols {
+            if ui.selectable_label(table.sort.0 == c, title(c)).clicked() {
+                sort_by(&mut table.sort, c);
+            }
+        }
+    });
+}
+
+fn sort_by(sort: &mut (Col, bool), c: Col) {
+    *sort = if sort.0 == c { (c, !sort.1) } else { (c, numeric(c)) };
+}
+
 /// Who is signed in.
 pub fn sessions(ui: &mut Ui, p: &Palette, st: &State) {
     let all: Vec<String> = st.snap.sessions.iter().map(|s| format!("{}: {}, {}", s.user, s.state, s.kind)).collect();
@@ -432,7 +598,7 @@ fn edge(ui: &Ui, p: &Palette) {
 }
 
 /// A column title that sorts. Columns with a `total` also show it for the whole machine.
-fn header(ui: &mut Ui, p: &Palette, c: Col, total: Option<&Total>, sort: &mut (Col, bool)) {
+fn header(ui: &mut Ui, p: &Palette, c: Col, total: Option<&Total>, sort: &mut (Col, bool)) -> egui::Response {
     let on = sort.0 == c;
     let all = ui.max_rect();
     let r = in_view(ui, title(c), Sense::click());
@@ -463,18 +629,19 @@ fn header(ui: &mut Ui, p: &Palette, c: Col, total: Option<&Total>, sort: &mut (C
     }
     r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &label));
     if r.clicked() {
-        *sort = if on { (c, !sort.1) } else { (c, numeric(c)) };
+        sort_by(sort, c);
     }
-    if total.is_some() || !hint(c).is_empty() {
-        r.on_hover_ui(|ui| {
-            if let Some(t) = total {
-                ui.label(RichText::new(&t.detail).color(p.text));
-                let (graph, _) = ui.allocate_exact_size(vec2(240.0, 56.0), Sense::hover());
-                widgets::sparkline(ui, p, graph, &t.trend, t.top);
-            }
-            ui.label(RichText::new(hint(c)).small().color(p.muted));
-        });
+    if total.is_none() && hint(c).is_empty() {
+        return r;
     }
+    r.on_hover_ui(|ui| {
+        if let Some(t) = total {
+            ui.label(RichText::new(&t.detail).color(p.text));
+            let (graph, _) = ui.allocate_exact_size(vec2(240.0, 56.0), Sense::hover());
+            widgets::sparkline(ui, p, graph, &t.trend, t.top);
+        }
+        ui.label(RichText::new(hint(c)).small().color(p.muted));
+    })
 }
 
 /// The chevron that opens and closes a row. `at` is where it is drawn and where it can be hit.
@@ -663,6 +830,11 @@ fn context_menu(ui: &mut Ui, st: &mut State, t: usize) {
         return;
     };
     let refs = || all.iter().map(Proc::to_ref);
+    // On Wayland no program may bring another one to the front.
+    #[cfg(target_os = "windows")]
+    if first.kind == ProcKind::App && ui.button("Switch to").clicked() {
+        st.act([Action::SwitchTo(all.iter().map(|p| p.pid).collect())]);
+    }
     if ui.button("End task").clicked() {
         end_selected(st, t);
     }
@@ -708,6 +880,12 @@ fn context_menu(ui: &mut Ui, st: &mut State, t: usize) {
         ui.ctx().copy_text(first.exe.to_string());
     }
     ui.separator();
+    if t != 2 && ui.button("Go to details").clicked() {
+        // A search for the group may leave out this process of it.
+        st.query.clear();
+        st.tables[2].wanted = Some(Key::Proc(first.pid, first.start));
+        st.page = Page::Details;
+    }
     if ui.button("Properties").clicked() {
         st.inspector.open(first.to_ref());
     }
@@ -727,6 +905,22 @@ mod tests {
             let taken: f32 = fitting(PROCESSES, room).iter().skip(1).map(|c| live_width(*c)).sum();
             assert!(count(room) == 6 || room - taken >= NAMES, "{room}: names keep {}", room - taken);
         }
+    }
+
+    #[test]
+    fn details_shows_the_columns_that_were_chosen() {
+        assert_eq!(chosen(&[]), DETAILS);
+        let saved = ["Command line", "PID", "Something of the next version"].map(String::from);
+        assert_eq!(chosen(&saved), [Col::Name, Col::Cmd, Col::Pid]);
+        // Without any other column, the name is left, and not everything again.
+        assert_eq!(chosen(&titles(&[Col::Name])), [Col::Name]);
+        let mut cols = vec![Col::Name, Col::Path, Col::Pid];
+        for c in [Col::Pid, Col::User, Col::Cmd] {
+            switch_column(&mut cols, c);
+        }
+        assert_eq!(cols, [Col::Name, Col::User, Col::Path, Col::Cmd]);
+        let names: HashSet<_> = titles(DETAILS).into_iter().collect();
+        assert_eq!(names.len(), DETAILS.len(), "two columns with one title cannot be told apart");
     }
 
     fn a_thread_of_the_kernel() -> (Row, Proc) {
@@ -749,11 +943,16 @@ mod tests {
             virt: 0,
             disk_read: None,
             disk_write: None,
+            reads: None,
+            writes: None,
             net: None,
             gpu: None,
             threads: 1,
             priority: 20,
             nice: Some(0),
+            cores: None,
+            handles: None,
+            commit: None,
         };
         let key = Key::Proc(p.pid, p.start);
         (Row { key, label: p.name.clone(), depth: 0, index: Some(0), members: vec![0], open: None, sums: rows::Sums::default() }, p)
@@ -775,7 +974,7 @@ mod tests {
         let (short, whole) = (f::moment(p.started, p.started), f::stamp(p.started));
         assert_eq!(shown(&short, &whole, &|ui| cell(ui, &pal, Col::Started, &r, Some(&p), p.started)), [true, false], "a cell");
         let c = Col::Rss;
-        assert_eq!(shown(title(c), hint(c), &|ui| header(ui, &pal, c, None, &mut (Col::Cpu, true))), [true, false], "a title");
+        assert_eq!(shown(title(c), hint(c), &|ui| _ = header(ui, &pal, c, None, &mut (Col::Cpu, true))), [true, false], "a title");
     }
 
     #[test]

@@ -2,7 +2,7 @@
 
 use super::icons::{self, Icon};
 use super::theme::{BODY, EDGE, INSET, Palette, ROUND, strong};
-use super::{Page, State, export, format as f, inspector, lists, motion, performance, procs, theme, widgets};
+use super::{Dialog, Page, State, export, format as f, inspector, lists, motion, performance, procs, theme, widgets};
 use eframe::egui::{self, Align, Align2, CornerRadius, FontId, Layout, Margin, Mesh, Rect, RichText, Sense, Shape, Stroke, StrokeKind, Ui, pos2, vec2};
 
 pub const PAGES: [(Page, &str, Icon); 7] = [
@@ -168,7 +168,7 @@ fn search(ui: &mut Ui, p: &Palette, st: &mut State, rect: Rect) {
             .align(Align2::LEFT_CENTER)
             .min_size(vec2(0.0, rect.height()))
             .desired_width(ui.available_width() - clear);
-        let r = ui.add(edit).on_hover_text("Name, user, PID or command line (Ctrl+F)");
+        let r = ui.add(edit).on_hover_text("Name, user, PID or command line (Ctrl+F)\nAlso cpu>5, mem>500 (MB), gpu>5, priority>8, user:name, status:suspended");
         if std::mem::take(&mut st.focus_search) {
             r.request_focus();
         }
@@ -273,6 +273,13 @@ fn more(ui: &mut Ui, p: &Palette, st: &mut State) {
             if ui.selectable_label(st.cfg.interval_ms == ms, format!("Every {} s", ms as f32 / 1000.0)).clicked() {
                 st.cfg.interval_ms = ms;
                 st.engine.set_interval(ms);
+            }
+        }
+        if let Some(t) = procs::table_index(st.page) {
+            ui.separator();
+            ui.menu_button("Sort by", |ui| procs::sort_menu(ui, st, t));
+            if st.page == Page::Details && ui.button("Choose columns\u{2026}").clicked() {
+                st.dialog = Some(Dialog::Columns);
             }
         }
         if matches!(st.page, Page::Details | Page::Performance) {

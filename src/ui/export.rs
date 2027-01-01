@@ -87,7 +87,7 @@ pub fn series(panel: &str, window: &str, series: &[Named], csv: bool) -> io::Res
 
 fn processes_csv(s: &Snapshot) -> String {
     let mut o = String::from(
-        "pid,ppid,name,app,user,state,cpu_percent,private_bytes,resident_bytes,virtual_bytes,read_bytes_per_s,write_bytes_per_s,net_bytes_per_s,threads,priority,started,path,command_line\n",
+        "pid,ppid,name,app,user,state,cpu_percent,private_bytes,resident_bytes,virtual_bytes,read_bytes_per_s,write_bytes_per_s,net_bytes_per_s,threads,priority,started,path,command_line,reads_per_s,writes_per_s,cpu_affinity,handles,commit_bytes\n",
     );
     for p in &s.procs {
         let num = |v: Option<f32>| v.map(|v| v.to_string()).unwrap_or_default();
@@ -110,6 +110,11 @@ fn processes_csv(s: &Snapshot) -> String {
             f::stamp(p.started),
             field(&p.exe),
             field(&p.cmd),
+            num(p.reads),
+            num(p.writes),
+            field(p.cores.as_deref().unwrap_or_default()),
+            p.handles.map(|v| v.to_string()).unwrap_or_default(),
+            p.commit.map(|v| v.to_string()).unwrap_or_default(),
         ];
         o.push_str(&row.join(","));
         o.push('\n');

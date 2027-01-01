@@ -30,7 +30,7 @@ use icons::Icon;
 use egui::emath::TSTransform;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
-use theme::{EDGE, PAD, Palette, strong};
+use theme::{EDGE, INSET, PAD, Palette, strong};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Page {
@@ -56,6 +56,7 @@ enum Dialog {
     Admin(Vec<Action>),
     Affinity { targets: Vec<ProcRef>, cores: Option<Vec<bool>> },
     Licences,
+    Columns,
 }
 
 /// Stands in the corner as long as the download runs.
@@ -273,6 +274,10 @@ impl State {
                     self.engine.shared.repaint();
                 }
                 Event::Done { action, result: Ok(note) } => {
+                    #[cfg(target_os = "windows")]
+                    if matches!(action, Action::SwitchTo(_)) {
+                        continue;
+                    }
                     if !matches!(action, Action::OpenLocation(_)) {
                         let note = if note.is_empty() { String::new() } else { format!(" ({note})") };
                         self.toast(format!("{}: done{note}", action.describe()), false);
@@ -453,6 +458,19 @@ impl<'a> App<'a> {
                     ui.add_space(PAD);
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         keep = !widgets::button(ui, &p, "Close").clicked();
+                    });
+                }
+                Dialog::Columns => {
+                    title(ui, "Columns of Details");
+                    ui.label(RichText::new("Right-click the title of a column to move or hide it.").color(p.muted));
+                    ui.add_space(INSET);
+                    procs::columns(ui, &mut st.cfg.columns);
+                    ui.add_space(PAD);
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        keep = !widgets::main_button(ui, &p, "Done").clicked();
+                        if widgets::button(ui, &p, "Show all").clicked() {
+                            st.cfg.columns.clear();
+                        }
                     });
                 }
                 Dialog::Affinity { targets, cores } => {

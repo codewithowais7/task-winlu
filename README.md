@@ -63,8 +63,10 @@ On other systems, [build it yourself](#build-it-yourself).
 | Startup apps | Turn programs on or off without deleting their entry |
 | Services | Start, stop, restart, enable and disable (systemd or Windows services) |
 | Users | Usage per signed-in user, expandable to processes |
-| Details | Every process in one plain table, with export |
+| Details | Every process in one plain table, with export. CPU affinity, reads and writes per second, and on Windows handles and commit size. Right-click the title of a column to move or hide it |
 | Settings | Theme, accent colour, size, shortcut, tray, history, notice of new versions |
+
+**Search** finds names, users, PIDs and command lines. It also understands `cpu>5`, `mem>500` (in MB), `gpu>5`, `priority>8`, `user:name` and `status:suspended`. Several words must all fit.
 
 **Keys in the window:** `Ctrl+F` search, `Del` end task, `Space` pause, `1`–`7` pages, arrows move, `Enter` properties, `Esc` back. In a chart: drag to move, `Ctrl`+wheel to zoom, double-click to reset.
 

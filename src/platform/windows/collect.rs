@@ -88,7 +88,9 @@ struct Known {
     cmd: Str,
     user: Str,
     ticks: i64,
-    io: (i64, i64),
+    /// Bytes read and written, and how often.
+    io: [i64; 4],
+    cores: Option<Str>,
     seen: u64,
 }
 
@@ -340,15 +342,20 @@ impl Windows {
             if pid != 0 {
                 let start = p.created as u64;
                 let ticks = p.user + p.kernel;
+                let io = [p.read, p.written, p.operations[0], p.operations[1]];
                 let old = self.known.remove(&pid).filter(|k| k.start == start);
                 let mut k = old.unwrap_or_else(|| {
                     let (exe, cmd, user) = describe(pid);
                     let name = if image.is_empty() { "System".into() } else { image.as_str().into() };
                     let fresh = round > 1;
-                    let (ticks, io) = if fresh { (0, (0, 0)) } else { (ticks, (p.read, p.written)) };
-                    Known { start, name, exe: exe.into(), cmd: cmd.into(), user: user.into(), ticks, io, seen: round }
+                    let (ticks, io) = if fresh { (0, [0; 4]) } else { (ticks, io) };
+                    Known { start, name, exe: exe.into(), cmd: cmd.into(), user: user.into(), ticks, io, cores: affinity(pid), seen: round }
                 });
-                let rate = |now: i64, then: i64| Some(((now - then).max(0) as f64 / dt) as f32);
+                // It rarely changes and needs a handle, so each process is asked every fifth time.
+                if (round + u64::from(pid / 4)) % 5 == 0 {
+                    k.cores = affinity(pid);
+                }
+                let [read, write, reads, writes] = [0, 1, 2, 3].map(|i| Some(((io[i] - k.io[i]).max(0) as f64 / dt) as f32));
                 // State 5 is "waiting", wait reason 5 is "suspended".
                 let suspended = !threads.is_empty() && threads.iter().all(|t| t.state == 5 && t.reason == 5);
                 out.push(Proc {
@@ -368,15 +375,20 @@ impl Windows {
                     mem: p.private_working_set as u64,
                     rss: p.working_set as u64,
                     virt: p.virtual_size as u64,
-                    disk_read: rate(p.read, k.io.0),
-                    disk_write: rate(p.written, k.io.1),
+                    disk_read: read,
+                    disk_write: write,
+                    reads,
+                    writes,
                     net: traffic.as_ref().map(|t| (t.get(&pid).copied().unwrap_or(0) as f64 / dt) as f32),
                     gpu: None,
                     threads: p.threads,
                     priority: p.priority,
                     nice: None,
+                    cores: k.cores.clone(),
+                    handles: Some(p.handles),
+                    commit: Some(p.pagefile as u64),
                 });
-                (k.ticks, k.io, k.seen) = (ticks, (p.read, p.written), round);
+                (k.ticks, k.io, k.seen) = (ticks, io, round);
                 self.known.insert(pid, k);
             }
             if p.next == 0 {
@@ -393,7 +405,7 @@ impl Windows {
 
     /// A program with a visible window is an app, together with its helper processes.
     fn assign_apps(&mut self, procs: &mut [Proc]) {
-        let windows = window_owners();
+        let windows: HashSet<u32> = app_windows().into_iter().map(|w| w.1).collect();
         let with_window: HashSet<Str> =
             procs.iter().filter(|p| windows.contains(&p.pid) && !p.exe.is_empty()).map(|p| p.exe.clone()).collect();
         let begin = Instant::now();
@@ -469,6 +481,18 @@ fn base_kind(session: u32, name: &str) -> ProcKind {
     if session == 0 || own.iter().any(|n| n.eq_ignore_ascii_case(name)) { ProcKind::System } else { ProcKind::Background }
 }
 
+/// The processors a process may run on, as far as the current rights allow.
+fn affinity(pid: u32) -> Option<Str> {
+    let (mut mask, mut system) = (0usize, 0usize);
+    // SAFETY: the handle is owned here, and both outputs are live locals.
+    let ok = unsafe {
+        let h = Handle(OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid));
+        !h.0.is_null() && GetProcessAffinityMask(h.0, &raw mut mask, &raw mut system) != 0
+    };
+    // A process in several processor groups has no mask.
+    (ok && mask != 0).then(|| core_names((0..usize::BITS - system.leading_zeros()).map(|i| mask >> i & 1 == 1)).into())
+}
+
 /// Executable, command line and account, as far as the current rights allow.
 fn describe(pid: u32) -> (String, String, String) {
     // SAFETY: the handle is owned here and every buffer is passed with its own length.
@@ -491,13 +515,15 @@ fn describe(pid: u32) -> (String, String, String) {
         } else {
             String::new()
         };
-        (exe, cmd, account(h.0).unwrap_or_default())
+        (exe, cmd, account(h.0).map(|a| a.1).unwrap_or_default())
     }
 }
 
+/// The domain or computer, and the name there.
+///
 /// # Safety
 /// `process` must be a live process handle.
-unsafe fn account(process: HANDLE) -> Option<String> {
+pub unsafe fn account(process: HANDLE) -> Option<(String, String)> {
     // SAFETY: the token is owned here; the SID points into `buf`, which outlives its use.
     unsafe {
         let mut token = std::ptr::null_mut();
@@ -522,7 +548,7 @@ unsafe fn account(process: HANDLE) -> Option<String> {
             &raw mut b,
             &raw mut kind,
         );
-        (ok != 0).then(|| narrow(&name))
+        (ok != 0).then(|| (narrow(&domain), narrow(&name)))
     }
 }
 
@@ -541,22 +567,23 @@ fn is_app_window(w: HWND) -> bool {
     }
 }
 
-fn window_owners() -> HashSet<u32> {
+/// The windows of open programs, the one in front first, and the processes behind them.
+pub fn app_windows() -> Vec<(HWND, u32)> {
     unsafe extern "system" fn each(w: HWND, out: LPARAM) -> i32 {
-        // SAFETY: `out` is the set passed below, and EnumWindows returns before it is dropped.
+        // SAFETY: `out` is the list passed below, and EnumWindows returns before it is dropped.
         unsafe {
             if is_app_window(w) {
                 let mut pid = 0;
                 GetWindowThreadProcessId(w, &raw mut pid);
-                (*(out as *mut HashSet<u32>)).insert(pid);
+                (*(out as *mut Vec<(HWND, u32)>)).push((w, pid));
             }
         }
         1
     }
-    let mut set = HashSet::new();
+    let mut all = Vec::new();
     // SAFETY: the callback only runs during this call.
-    unsafe { EnumWindows(Some(each), (&raw mut set) as LPARAM) };
-    set
+    unsafe { EnumWindows(Some(each), (&raw mut all) as LPARAM) };
+    all
 }
 
 /// Reading names from many files at once takes a while on a slow disk. After this much time the
@@ -839,6 +866,7 @@ mod tests {
         let s = c.sample();
         let me = s.procs.iter().find(|p| p.pid == std::process::id()).unwrap();
         assert!(me.cpu > 0.0 && !me.exe.is_empty() && !me.cmd.is_empty() && !me.user.is_empty());
+        assert!(me.handles > Some(0) && me.commit > Some(0) && me.cores.is_some());
         assert!(s.mem.total > s.mem.used && s.cpu.logical > 0);
         assert!(s.mem.cached > 0 && s.mem.cached + s.mem.free == s.mem.available);
         // Windows has no interface for the processor's temperature.
